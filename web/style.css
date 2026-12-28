@@ -562,7 +562,6 @@ button.portrait:hover{background:var(--hover)}button.portrait:hover b{text-decor
 .way{fill:none;stroke-linejoin:round;stroke-linecap:round}.way.under{stroke:#000;stroke-width:calc(7px/var(--z));opacity:.55}
 .way.main{stroke:#ffc94a;stroke-width:calc(3.400px/var(--z));stroke-dasharray:9 8}.way.side{stroke:#d9b98a;stroke-width:calc(2.200px/var(--z));stroke-dasharray:3 7;opacity:.8}
 .paper .way.main{stroke:#b3261a}.paper .way.side{stroke:#6b3a1a}.paper .way.under{stroke:#fff2cf;opacity:.6}
-@media(prefers-reduced-motion:no-preference){.way.main{animation:walk 1.6s linear infinite}@keyframes walk{to{stroke-dashoffset:-34}}}
 .trail{fill:none;stroke:#54d6ff;stroke-width:calc(3px/var(--z));stroke-linejoin:round;stroke-linecap:round;opacity:.85;filter:drop-shadow(0 0 3px #0a6d92)}
 .lstop{position:absolute;transform:translate(-50%,-50%) scale(calc(1/var(--z)));background:none;border:0;padding:0;z-index:2;color:#fff4d8}
 .lstop .face{width:42px;height:42px}
