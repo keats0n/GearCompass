@@ -1,7 +1,7 @@
 "use strict";
 (()=>{
 let S=null,lang=null,view=/[?&]live/.test(location.search)?"live":"home",sel=0,extra=null,home=null,LST=null,farmAt={id:0,area:0},spotOff=new Set(),query="",hits=null,folderErr="",timer=0;
-let insts=null,inst=null,instKey=null,lo="",gearAt=0,chr=null,shownVersion=null,wasHere="",quick=null,quest=null,questAt={id:0,goal:0},bis=null,bisAsk={cls:0,build:"",phase:0};
+let insts=null,runs=null,inst=null,instKey=null,lo="",gearAt=0,chr=null,shownVersion=null,wasHere="",quick=null,quest=null,questAt={id:0,goal:0},bis=null,bisAsk={cls:0,build:"",phase:0};
 const $=s=>document.querySelector(s);
 const t=(k,v)=>{let s=I18N[lang][k];if(s===undefined)return k;if(v&&typeof s==="string")for(const a in v)s=s.replaceAll("{"+a+"}",v[a]);return s};
 const N=n=>n?(n[lang]||n.en):"";
@@ -209,6 +209,7 @@ async function fetchView(){
     const l=await api("instances?"+cq());if(late())return;insts=l;
     if(instKey&&!instKey.startsWith("@")&&!insts.list.some(i=>i.key===instKey))instKey=null;
     if(!instKey||instKey==="@quick0")instKey="@all";
+    const rn=instKey.startsWith("@runs")?await api("runs?key="+enc(instKey.slice(6))):null;if(late())return;runs=rn;
     const q=instKey==="@quick"?await api(`quick?${cq()}`):null;if(late())return;quick=q;
     const i=instKey&&!instKey.startsWith("@")?await api(`instance?key=${encodeURIComponent(instKey)}&${cq()}`):null;if(late())return;inst=i;
   }
@@ -225,7 +226,7 @@ const reopen=o=>{const l=document.querySelectorAll(".main details");if(o.length=
 const snap=()=>({view,sel,LST,instKey,gearAt,query,bis:{...bisAsk},quest:{...questAt},liveKey,farm:{...farmAt},top:$(".main")?.scrollTop||0,side:$(".scroll")?.scrollTop||0,open:opened(),
   name:view==="goals"&&sel&&extra?extra.name:view==="quest"&&quest&&quest.name?quest.name:view==="dungeons"&&instKey&&instKey[0]!=="@"&&inst?inst.name:null});
 function step(s,was){if(sig()===was)return;H[at]=s;H.length=++at;history.pushState({i:at},"")}
-const placeOf=s=>s.name?N(s.name):s.view==="goals"?listName(s.LST):s.view==="dungeons"?t(s.instKey==="@places"?"places":s.instKey==="@quick"?"quick":"i_all"):t(s.view);
+const placeOf=s=>s.name?N(s.name):s.view==="goals"?listName(s.LST):s.view==="dungeons"?t(s.instKey==="@places"?"places":s.instKey==="@quick"?"quick":(s.instKey||"").startsWith("@runs")?"runs":"i_all"):t(s.view);
 const backBtn=()=>at>0&&H[at-1]&&(view==="goals"&&sel||view==="quest"||view==="dungeons"&&instKey[0]!=="@")?h("button.btn.back",{onclick(){history.back()}},"‹ "+t("back",{x:placeOf(H[at-1])})):null;
 addEventListener("popstate",async e=>{
   document.querySelectorAll("dialog").forEach(d=>d.close());
@@ -345,7 +346,7 @@ function page(){
   else if(view==="quest")b=quest&&!quest.error&&quest.id===questAt.id?questPage():quest&&quest.error?hero("forest",h("h1",null,t("qp_none"))):null;
   else if(view==="live")b=livePage();
   else if(!real())b=setup();
-  else if(view==="dungeons")b=!insts?null:instKey==="@all"?gallery():instKey==="@places"?places():instKey==="@quick"?quick&&quickPage():inst&&!inst.error?dungeon():null;
+  else if(view==="dungeons")b=!insts?null:instKey==="@all"?gallery():instKey==="@places"?places():instKey.startsWith("@runs")?runs&&runsPage():instKey==="@quick"?quick&&quickPage():inst&&!inst.error?dungeon():null;
   else if(view==="character")b=chr&&chr.slots?character():null;
   if(!b)b=hero("snow",h("h1",null,t("loading")));
   return view==="live"?h("div.page.wide",null,n,b):h("div.page",null,n,b);
@@ -748,7 +749,7 @@ function todo(mt){
 const bestFirst=(a,b)=>b.ups-a.ups||b.goals-a.goals||b.min-a.min;
 const ORD={ups:bestFirst,level:(a,b)=>b.min-a.min||b.max-a.max,name:(a,b)=>N(a.name).localeCompare(N(b.name),lang),goals:(a,b)=>b.goals-a.goals||bestFirst(a,b)};
 const instOrder=()=>ORD[F.byI]?F.byI:"ups";
-const instTabs=()=>h("div.seg.wide",{role:"group"},[["@all","i_all"],["@quick","quick"],["@places","places"]].map(([k,n])=>h("button",{"aria-pressed":instKey===k,onclick(){go("dungeons",k)}},t(n))));
+const instTabs=()=>h("div.seg.wide",{role:"group"},[["@all","i_all"],["@quick","quick"],["@places","places"],["@runs","runs"]].map(([k,n])=>h("button",{"aria-pressed":instKey.split(":")[0]===k,onclick(){go("dungeons",k)}},t(n))));
 // every dungeon as a card with the picture the game shows for it
 function gallery(){
   const c=S.chars.find(x=>x.key===S.char),all=insts.list,o=instOrder(),show=F.which||"";
@@ -762,6 +763,42 @@ function gallery(){
       h("span.txt",null,h("b",null,N(i.name)),h("small",null,i.zone?h("i",null,N(i.zone)+","):null," ",h("i",null,i.raid?t("raids",{n:i.size.join("/")}):levels(i)))),
       i.top&&i.top.length?h("span.best",{"aria-label":t("i_best")},i.top.map(x=>h("span",hover(x.id,x.gain&&x.gain.over),ico(x.id,x.q,x.slot,"s")))):null))):h("p.sum",null,t("f_none"))];
 }
+/* what dropped in the runs so far, and who got it */
+const when=(s,short)=>{const d=new Date(s*1000),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),k=Math.round((day(n)-day(d))/864e5),loc=lang==="de"?"de-DE":"en-GB",c=d.toLocaleTimeString(loc,{hour:"2-digit",minute:"2-digit"});
+  return short==="time"?c:(k===0?t("rn_today"):k===1?t("rn_yest"):d.toLocaleDateString(loc,{day:"2-digit",month:"2-digit",year:d.getFullYear()===n.getFullYear()?undefined:"numeric"}))+(short?"":", "+c)};
+const since=s=>{const x=when(s,true);return x===t("rn_today")||x===t("rn_yest")?x.toLowerCase():x};
+const mate=(n,c)=>h("b",{class:"cls c"+(c||0)},n.replace(/-.*/,""));
+const rollText=r=>!r?"":r==="p"?t("rl_p"):t("rl_"+r[0])+(r.length>1?" "+r.slice(1):"");
+const winner=x=>x.who?[mate(x.who,x.class),x.roll?h("span",null,rollText(x.roll)):null]:x.roll==="p"?h("span",null,t("rl_p")):null;
+const dropRow=(x,time)=>h("li",{class:"g"+x.q+(x.me?" me":"")+(listed(x.id)?" goal":"")},named(x,h("small",null,[listed(x.id)?h("span.flag0",null,t("i_isgoal")):null,x.n>1?h("span",null,x.n+"×"):null,winner(x),time?h("span",null,when(x.t,"time")):null]),"s"));
+function runsPage(){
+  const key=instKey.slice(6),me=!!F.runMe,all=runs.runs,pick=l=>me?l.filter(x=>x.me):l,L=runs.inst.slice().sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)),sum=L.reduce((n,i)=>n+i.n,0);
+  const head=[hero("ruins",[h("h1",null,t("runs")),h("p.sub",null,t("rn_sub"))]),instTabs()];
+  if(!sum)return [head,h("div.panel",null,h("h2.sec",null,t("rn_none")),h("p.lead",null,t("rn_noneS")))];
+  const T=runs.tally,seen=new Map();for(const r of all)for(const b of [...r.bosses,{enc:0,drops:r.rest}])for(const x of b.drops)if(!seen.has(x.id))seen.set(x.id,x);
+  const shown=all.filter(r=>!me||r.rest.some(x=>x.me)||r.bosses.some(b=>b.drops.some(x=>x.me)));
+  return [head,h("div.bar",null,pickList(t("ll_dun"),[["",t("rn_all",{n:sum})],...L.map(i=>[i.key,`${N(i.name)} (${i.n})`])],key,k=>go("dungeons",k?"@runs:"+k:"@runs")),
+      h("div.seg",{role:"group"},[[false,"rn_every"],[true,"rn_mine"]].map(([k,x])=>h("button",{"aria-pressed":me===k,onclick(){setF({runMe:k})}},t(x)))),key&&insts.list.some(i=>i.key===key)?h("span.end",null,h("button.btn",{onclick(){go("dungeons",key)}},t("rn_to"))):null),
+    T&&T.runs>1?tallyBox(T,all,seen,me):null,
+    shown.length?h("div.runs",null,shown.map((r,k)=>runCard(r,pick,k===0))):h("p.sum",null,t("rn_nomine"))];
+}
+// how often each boss went down and what it had
+function tallyBox(T,all,seen,me){
+  const names=new Map(),rare=new Map();for(const r of all)for(const b of r.bosses)names.set(b.enc,b);
+  const rows=Object.entries(T.items).map(([e,m])=>{const l=Object.entries(m).map(([id,x])=>({...seen.get(+id),...x})).filter(x=>x.id&&(!me||x.mine)).sort((a,b)=>b.n-a.n||b.q-a.q);return {e:+e,l}}).filter(x=>x.l.length&&names.get(x.e)).sort((a,b)=>names.get(a.e).t-names.get(b.e).t);
+  if(!rows.length)return null;
+  return h("details.panel.tally",{open:true},h("summary",null,h("b",null,t("rn_sum",{n:T.runs}))),h("div.tgrid",null,rows.map(({e,l})=>{const b=names.get(e),k=T.kills[e];
+    return h("section",null,h("h3",null,face(b.look,b.kind,"s"),N(b.name),k?h("small",null,t("rn_kills",{n:k})):null),h("ul",null,l.map(x=>h("li",{class:"g"+x.q},named(x,h("small",null,[h("span",null,k?t("rn_of",{a:x.n,b:k}):x.n+"×"),x.mine?h("span.ok",null,t(x.n===x.mine?"rn_me":"rn_men",{n:x.mine})):null,h("span",null,t("rn_last",{x:since(x.last)}))]),"s")))))})));
+}
+function runCard(r,pick,open){
+  const mins=Math.max(1,Math.round((r.end-r.start)/60)),mine=[...r.bosses.flatMap(b=>b.drops),...r.rest].filter(x=>x.me),rest=pick(r.rest),several=S.chars.length>1;
+  const facts=[r.of?t("rn_boss",{a:r.down,b:r.of}):"",mins>=60?t("rn_h",{h:Math.floor(mins/60),m:mins%60}):t("rn_min",{n:mins}),several?r.char.split("-")[0]:""].filter(Boolean).join(", ");
+  return h("details.run",{open},h("summary",null,h("span.runpic",null,view2(r)),h("span.runname",null,h("b",null,N(r.name)),h("small",null,when(r.start))),h("small.facts",null,facts),h("span.won",{"aria-label":t("rn_mine")},mine.slice(0,6).map(x=>ico(x.id,x.q,x.slot,"s")))),
+    h("div.runbody",null,r.group.length>1?h("p.mates",null,r.group.map(m=>mate(m.name,m.class))):null,
+      r.bosses.map(b=>{const l=pick(b.drops);return h("section",null,h("h3",null,face(b.look,b.kind,"s"),N(b.name)||t("rn_boss1"),h("small",null,when(b.t,"time"))),l.length?h("ul",null,l.map(x=>dropRow(x))):h("p.lnone",null,t(b.drops.length?"rn_notme":"rn_nodrop")))}),
+      rest.length?h("section",null,h("h3",null,t("rn_rest")),h("ul",null,rest.map(x=>dropRow(x,true)))):null,
+      h("p.runfoot",null,h("button.linkish.forget",{async onclick(e){const b=e.currentTarget;if(!b.sure){b.sure=1;b.textContent=t("rn_sure");return}await api("forget",{run:r.id});await fetchView();draw()}},t("rn_forget")))));
+}
 function instSide(){
   if(!insts)return null;
   const o=instOrder(),row=i=>h("button.row",{"aria-current":instKey===i.key,onclick(){go("dungeons",i.key)}},
@@ -774,8 +811,8 @@ const unit=u=>t("u_"+u);
 function dungeon(){
   const i=inst,c=S.chars.find(x=>x.key===S.char);
   const n=i.bosses.filter(b=>b.kind==="boss").length,facts=[i.zone?N(i.zone):"",i.raid?t("raids",{n:i.size.join("/")}):levels(i),n?t(n===1?"i_boss1":"i_bosses",{n}):""].filter(Boolean).join(", ");
-  const reqs=i.reqs.filter(r=>r.s!=="ok"),out=[hero(SCENE[i.map]||"keep",[S.here===i.key?h("p.hereB",null,t("i_hereB")):null,h("h1",null,N(i.name)),h("p.sub",null,facts),c?h("p.big",null,i.total?t(i.total===1?"i_total1":"i_total",{n:i.total}):c.level<i.min?t("i_later",{n:i.min}):t("i_none")):null],
-    h("div.right",null,h("button.btn.prime",{onclick(){liveKey=i.key;go("live")}},t("lv_map")),c?loSeg():null),i)];
+  const reqs=i.reqs.filter(r=>r.s!=="ok"),out=[hero(SCENE[i.map]||"keep",[h("h1",null,N(i.name)),h("p.sub",null,S.here===i.key?h("span.hereB",null,t("i_hereB")):null,facts),c?h("p.big",null,i.total?t(i.total===1?"i_total1":"i_total",{n:i.total}):c.level<i.min?t("i_later",{n:i.min}):t("i_none")):null],
+    h("div.right",null,h("div.acts",null,h("button.btn.prime",{onclick(){liveKey=i.key;go("live")}},t("lv_map")),i.tally?h("button.btn",{onclick(){go("dungeons","@runs:"+i.key)}},t("rn_yours",{n:i.tally.runs})):null),c?loSeg():null),i)];
   if(!c)return [out,h("p.lead",null,t("i_nochar"))];
   if(!insts.gear)out.push(h("p.notice",{class:"gap"},t("nogear")));
   if(reqs.length)out.push(h("details.needs",{open:reqs.some(r=>r.s==="miss")},h("summary",null,h("b",null,t("i_need"))," ",reqs.map(r=>r.k==="key"?N(r.name):r.k==="level"?t("lv",{x:r.n}):r.name?N(r.name):"").filter(Boolean).join(", "),reqs.every(r=>r.s==="group"&&["ubrs","rogue","dalaran"].includes(r.note))?h("small",null,", "+t("i_group")):null),h("ol.route",null,reqs.map(r=>req(r,{})))));
@@ -783,8 +820,9 @@ function dungeon(){
   out.push(filterBar([],["boss","gain","chance"],ord,v=>setF({byD:v})));
   const bosses=i.bosses.map(b=>({b,l:b.items.filter(x=>passes(x))})).filter(x=>x.l.length),qs=i.quests.map(q=>({q,l:q.items.filter(x=>passes(x))})).filter(x=>x.l.length);
   const bn=b=>b.kind==="trash"?t("trashname"):b.kind==="shared"?t("shared"):N(b.name);
+  const had=(b,x)=>{const k=b.enc||(b.kind==="trash"||b.kind==="shared"?0:-1-i.bosses.indexOf(b)),n=i.tally&&i.tally.items[k]&&i.tally.items[k][x.id];return n?h("small.ran",null,t(n.mine?"rn_hadme":"rn_had",{n:n.n,x:since(n.last)})):null};
   let body;
-  if(ord==="boss")body=[bosses.map(({b,l},k)=>h("section.boss",{id:"b"+k},h("h2",null,face(b.look,b.kind),bn(b),b.kind==="rare"?h("span.st.note",null,t("rare")):null),h("ul",null,l.map(x=>loot(x,i.unit))))),
+  if(ord==="boss")body=[bosses.map(({b,l},k)=>h("section.boss",{id:"b"+k},h("h2",null,face(b.look,b.kind),bn(b),b.kind==="rare"?h("span.st.note",null,t("rare")):null,i.tally&&i.tally.kills[b.enc]?h("span.st.note.ran",null,t("rn_kills",{n:i.tally.kills[b.enc]})):null),h("ul",null,l.map(x=>loot(x,i.unit,"",had(b,x)))))),
     qs.length?h("details.quests",{open:!bosses.length},h("summary",null,h("b",null,t("i_quests")),h("span",null,t(qs.length===1?"i_q1":"i_qn",{n:qs.length}))),qs.map(({q,l})=>h("section.boss",null,h("h2",null,face(q.step.start&&q.step.start[0].look,"quest"),h("button.linkish",{onclick(){openQuest(q.step.id)}},N(q.step.name))),
       h("p.sub",null,[t("q_"+q.step.s),q.step.start?t("q_start")+" "+brief(q.step.start[0]):"",q.left?t(q.left===1?"i_left1":"i_left",{n:q.left}):""].filter(Boolean).join(", ")),h("ul",null,l.map(x=>loot(x,i.unit)))))):null];
   else{
@@ -1002,7 +1040,7 @@ function bossPanel(){
     rest.length?h("details",{open:!good.length},h("summary",null,t("ll_rest",{n:rest.length})),h("ul.lloot",null,rest.map(row))):null);
 }
 function showInList(k){ // without moving the page
-  const e=LP.list[k],l=e&&e.parentNode;if(!l||l.scrollHeight<=l.clientHeight+1)return;
+  const e=LP.list[k],l=e&&LP.scroll;if(!l||l.scrollHeight<=l.clientHeight+1)return;
   const a=e.offsetTop-l.offsetTop,b=a+e.offsetHeight;
   if(a<l.scrollTop)l.scrollTop=a-6;else if(b>l.scrollTop+l.clientHeight)l.scrollTop=b-l.clientHeight+6;
 }
@@ -1022,7 +1060,9 @@ function liveUpdate(force){
   LP.dots.replaceChildren(...(on&&v.group||[]).filter(g=>g.f===f.id).map(g=>{const i=h("i");i.style.left=g.x*100+"%";i.style.top=g.y*100+"%";return i}));
   const all=planD.stops.filter(z=>z.k==="boss"),n=all.filter(isDown).length;
   LP.count.replaceChildren(t("ll_count",{a:n,b:all.length}));LP.bar.style.width=all.length?100*n/all.length+"%":"0";
-  LP.room.replaceChildren(on&&v.room?N(v.room):"",on&&P&&P.exact&&P.age>8?h("small",null," "+t("ll_age",{n:P.age})):on&&P&&!P.exact?h("small",null," "+t("ll_about")):"");
+  LP.room.replaceChildren(on&&v.room?N(v.room):"",on&&P&&P.exact&&P.age>8?h("small",null," "+t("ll_age",{n:P.age})):on&&P&&!P.exact?h("small",null," "+t(v.guess?"ll_guess":"ll_about")):"");
+  const run=on&&v.run,got=run?[...run.bosses.slice().reverse().flatMap(b=>b.drops),...run.rest]:[],dk=JSON.stringify([lang,got.map(x=>[x.id,x.t,x.who,x.roll,listed(x.id)])]);
+  if(dk!==LP.dropKey){LP.dropKey=dk;LP.drops.hidden=!got.length;LP.drops.replaceChildren(h("h3",null,t("rn_live"),h("span",null,String(got.length))),h("ul",null,got.map(x=>dropRow(x))))}
   const roll=on||!planD?v.loot||[]:[];
   LP.roll.hidden=!roll.length;
   if(roll.join()!==LP.rolls){LP.rolls=roll.join();LP.roll.replaceChildren(h("b",null,t("ll_roll")),...roll.map(id=>{const x=liveI&&liveI.bosses.flatMap(b=>b.items).find(i=>i.id===id);const it=S.items.find(i=>i.id===id);return x||it?h("span",{class:listed(id)?"goal":""},named(x||it,listed(id)?h("small",null,t("i_isgoal")):null,"s")):null}).filter(Boolean))}
@@ -1041,7 +1081,7 @@ function livePage(){
     !liveV.strip&&(!liveV.game||liveV.inst||liveV.always)?h("div.lhelp.small",null,h("p",null,t(liveV.game?"lh_nostrip":"lh_nogame"))):null;
   LP=null;
   if(!planD)return h("div.livewrap",null,head,help,h("div.lempty",null,h("h2",null,t("ll_emptyH")),h("p",null,t("ll_empty")),h("div.cards",null,insts0().filter(i=>i.ups&&i.fit!==2).sort(bestFirst).slice(0,6).map(i=>h("button.dcard",{async onclick(){liveKey=i.key;await fetchView();draw()}},view2(i),h("span.txt",null,h("b",null,N(i.name)),h("small",null,levels(i))))))));
-  LP={box:h("div.lmap"),hint:h("p.lhint",{hidden:true},t("ll_nopic")),tabs:h("div.seg.ftabs",{role:"group","aria-label":t("ll_floors")}),panel:h("div"),count:h("span"),bar:h("i"),room:h("p.lroom"),roll:h("div.lroll",{hidden:true})};
+  LP={box:h("div.lmap"),hint:h("p.lhint",{hidden:true},t("ll_nopic")),tabs:h("div.seg.ftabs",{role:"group","aria-label":t("ll_floors")}),panel:h("div"),count:h("span"),bar:h("i"),room:h("p.lroom"),roll:h("div.lroll",{hidden:true}),drops:h("div.ldrops",{hidden:true})};
   const f=floorNow(),both=planD.floors.some(x=>x.drawn)&&planD.floors.some(x=>x.mini);
   LP.list=planD.stops.map((z,k)=>{const l=lootOf(z),goal=l&&l.items.some(x=>x.goal),ups=l?l.items.filter(x=>x.gain&&!x.beaten).length:0;
     return h("button",{class:z.k,onclick(){liveSel=liveSel===k?"":k;liveF=z.f;liveUpdate(true)}},h("span.no",null,z.n?String(z.n):"◇"),face(z.look,z.k==="boss"?"boss":"rare","s"),h("b",null,N(z.name)),goal?h("i.star",{title:t("i_isgoal")},starSvg()):null,ups?h("span.count",null,"+"+ups):null)});
@@ -1054,7 +1094,7 @@ function livePage(){
   box.addEventListener("pointermove",e=>{if(!drag)return;const q=boxOf();liveZ.x=drag.ox+(e.clientX-drag.x)/q.w*100;liveZ.y=drag.oy+(e.clientY-drag.y)/q.h*100;liveZ.auto=false;zoomMap()});
   box.addEventListener("pointerup",()=>{drag=null;box.classList.remove("drag")});
   const page=h("div.livewrap",null,head,help,h("div.lgrid",null,h("div.lleft",null,LP.roll,box,LP.hint,h("div.lbar",null,LP.tabs,LP.room,h("span.end",null,both?h("div.seg",{role:"group","aria-label":t("ll_style")},["mini","drawn"].map(k=>h("button",{"aria-pressed":liveStyle===k,onclick(){liveStyle=k;try{localStorage.gcMap=k}catch{}draw()}},t("ll_"+k)))):null,h("button.btn",{onclick(){liveZ={z:1,x:0,y:0};liveF=0;floorMap();LP.tabs.replaceChildren(...floorTabs());liveUpdate()}},t("ll_whole"))))),
-    h("aside.lright",null,LP.panel,h("section.lroute",null,h("h3",null,t("ll_route"),LP.count),h("div.lprog",null,LP.bar),h("div.llist",null,LP.list)))));
+    h("aside.lright",null,LP.panel,h("section.lroute",null,h("h3",null,t("ll_route"),LP.count),h("div.lprog",null,LP.bar),LP.scroll=h("div.lscroll",null,h("div.llist",null,LP.list),LP.drops)))));
   liveUpdate(true);
   return page;
 }
@@ -1086,6 +1126,8 @@ es.onmessage=async e=>{
     }
     await fetchView();draw();return;
   }
+  if(e.data==="plan"){planD=null;if(view==="live"){await fetchView();draw()}return} // a boss stands elsewhere than our map had it
+  if(e.data==="runs"){if(view==="dungeons"&&instKey&&instKey!=="@all"&&instKey!=="@places"&&instKey!=="@quick"&&document.activeElement?.tagName!=="SELECT"){const o=opened();await fetchView();draw();reopen(o)}return}
   if(e.data==="names"){ // German names came in: show them when nobody is in the middle of something
     clearTimeout(namesT);
     let n=0;

@@ -38,6 +38,22 @@ type Live struct {
 	back  bool      // came back to it: it may be another wing by now
 	copy  []string  // which copy of the instance it is, from the names of its creatures
 	check bool      // came back to it: the instance may have been reset
+	out   bool      // a ghost on the way back
+
+	way    []wayPoint
+	steps  []step
+	stepN  int
+	stepAt time.Time
+	base   *spot   // the place the guess goes out from ...
+	baseS  float64 // ... and how far on the way that is
+
+	pull  int      // the fight in the log whose boss has not been seen yet
+	found []pulled // where bosses stood
+}
+type pulled struct {
+	inst string
+	enc  int
+	at   *spot
 }
 
 // past is a run that was left. A death outside or a trip to the vendor does not end it.
@@ -70,7 +86,7 @@ func (l *Live) enter(d *DB, name string, m int, t time.Time) {
 		name = p.name // the same wing, until a room or a boss tells otherwise
 	}
 	was := *l
-	*l = Live{name: name, mapID: m, strip: l.strip, log: l.log, me: l.me, trail: map[int][]spot{}, group: map[string]*spot{}, face: math.NaN(), since: t, past: p}
+	*l = Live{name: name, mapID: m, strip: l.strip, log: l.log, me: l.me, trail: map[int][]spot{}, group: map[string]*spot{}, face: math.NaN(), since: t, past: p, found: l.found}
 	if again {
 		l.down, l.trail, l.copy, l.known, l.back, l.check = p.down, p.trail, p.copy, p.known, true, true
 	} else if name != "" && was.name != "" && was.mapID == m { // only the wing was wrong
@@ -140,12 +156,12 @@ func inBox(b []float64, x, y float64) bool {
 
 // place finds floor and point for world coordinates (x north, y west). Floors lie on top of each other and the log does
 // not say how high somebody stands, so the way through the dungeon decides, and where the player was before.
-func (l *Live) place(x, y float64) *spot {
+func (l *Live) place(x, y float64, enc int) *spot {
 	if l.g == nil {
 		return nil
 	}
 	want := 0
-	if s := l.stopOf(l.fight); s != nil {
+	if s := l.stopOf(enc); s != nil {
 		want = s.Floor
 	}
 	var best *spot
@@ -202,6 +218,9 @@ func (l *Live) at(s *spot, t time.Time) {
 	}
 	tr := l.trail[s.f]
 	if n := len(tr); n == 0 || math.Hypot(tr[n-1].x-s.x, tr[n-1].y-s.y) > .004 {
+		if n > 0 {
+			tr = append(tr, l.between(&tr[n-1], s)...)
+		}
 		if tr = append(tr, *s); len(tr) > 1500 {
 			tr = tr[len(tr)-1200:]
 		}
@@ -231,7 +250,24 @@ func (l *Live) enterRoom(r *gRoom, t time.Time) {
 	if l.exact != nil && t.Sub(l.exact.t) < 15*time.Second && l.exact.f == int(b[0]) && inBox(b, l.exact.x, l.exact.y) {
 		return // known better
 	}
-	l.spot = &spot{int(b[0]), (b[1] + b[3] + b[5] + b[7]) / 4, (b[2] + b[4] + b[6] + b[8]) / 4, false, t}
+	// the arrow may have come here by itself; otherwise the nearest part of the way that lies in the room
+	c := &spot{int(b[0]), (b[1] + b[3] + b[5] + b[7]) / 4, (b[2] + b[4] + b[6] + b[8]) / 4, false, t}
+	if q := l.guess(); q != nil {
+		if q.f == int(b[0]) && inBox(b, q.x, q.y) {
+			l.spot = &spot{q.f, q.x, q.y, false, t}
+			return
+		}
+		if at, _ := l.passes(q.f, q.x, q.y); len(at) > 0 {
+			far, w := math.Inf(1), l.chain()
+			for s := 0.; s <= w[len(w)-1].s; s += 4 {
+				if p, ok := l.onWay(s); ok && p.f == int(b[0]) && inBox(b, p.x, p.y) && math.Abs(s-at[0]) < far {
+					far = math.Abs(s - at[0])
+					c.x, c.y = p.x, p.y
+				}
+			}
+		}
+	}
+	l.spot = c
 }
 
 func (l *Live) begin(enc int, t time.Time) {
@@ -345,6 +381,7 @@ func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bo
 		case "ENCOUNTER_START":
 			l.wing(d, n(1), n(5), t)
 			l.begin(n(1), t)
+			l.pull = n(1)
 			changed, l.log = true, now
 			continue
 		case "ENCOUNTER_END":
@@ -354,6 +391,7 @@ func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bo
 			if l.fight == n(1) {
 				l.fight = 0
 			}
+			l.pull = 0
 			changed, l.log = true, now
 			continue
 		}
@@ -415,7 +453,14 @@ func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bo
 		if strings.HasPrefix(f[0], "SWING_") {
 			a = 9
 		}
-		if len(f) < a+19 || !strings.HasPrefix(f[a], "Player-") {
+		if len(f) < a+19 {
+			continue
+		}
+		boss := false
+		if npc, m := creatureOf(f[a]); l.pull != 0 && npc != 0 && m == l.mapID {
+			boss = d.encounterOf(l.name, npc) == l.pull
+		}
+		if !boss && !strings.HasPrefix(f[a], "Player-") {
 			continue
 		}
 		x, e1 := strconv.ParseFloat(f[a+14], 64)
@@ -423,7 +468,15 @@ func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bo
 		if e1 != nil || e2 != nil || x == 0 && y == 0 || l.name == "" {
 			continue
 		}
-		s := l.place(x, y)
+		if boss {
+			if s := l.place(x, y, l.pull); s != nil {
+				s.t = t
+				l.found = append(l.found, pulled{l.name, l.pull, s})
+			}
+			l.pull = 0
+			continue
+		}
+		s := l.place(x, y, l.fight)
 		if s == nil {
 			continue
 		}
@@ -478,7 +531,7 @@ func (d *DB) encounterOf(inst string, npc int) int {
 func (l *Live) feedStrip(d *DB, s stripStatus, level int, now time.Time) {
 	if !s.In {
 		if s.Dead && l.name != "" { // on the way back to the body
-			l.strip, l.dead, l.fight = now, true, 0
+			l.strip, l.dead, l.fight, l.out = now, true, 0, true
 			return
 		}
 		l.enter(d, "", s.Map, now)
@@ -487,6 +540,13 @@ func (l *Live) feedStrip(d *DB, s stripStatus, level int, now time.Time) {
 	}
 	l.strip = now
 	l.dead, l.hot = s.Dead, s.Combat
+	l.walk(s.Walk, now)
+	if l.out && l.name != "" { // through the door again
+		l.out, l.room = false, nil
+		if p := l.first(); p != nil {
+			l.spot = &spot{p.Floor, p.Pts[0], p.Pts[1], false, now}
+		}
+	}
 	if !math.IsNaN(s.Face) {
 		l.face = s.Face
 	}
@@ -560,9 +620,14 @@ func (l *Live) view(now time.Time) map[string]any {
 	if l.name == "" {
 		return out
 	}
-	out["pos"] = l.spot.view(now)
-	if !math.IsNaN(l.face) {
-		out["face"] = math.Round(l.face*100) / 100
+	at, face := l.spot, l.face
+	if g := l.guess(); g != l.spot {
+		at, face = g, l.heading(g)
+		out["guess"] = true
+	}
+	out["pos"] = at.view(now)
+	if !math.IsNaN(face) {
+		out["face"] = math.Round(face*100) / 100
 	}
 	if l.room != nil {
 		out["room"] = nm(l.room.N, l.room.De)

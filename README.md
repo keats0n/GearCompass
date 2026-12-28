@@ -27,6 +27,10 @@ Neue Itemdaten holt sie ohne Klick. Fehlende deutsche Namen lädt sie von Wowhea
 
 WoW schreibt Addon-Daten nur bei `/reload` oder beim Ausloggen auf die Festplatte. Deshalb lädt „Mit App abgleichen“ das Interface neu. Was die App daraus berechnet, zum Beispiel deine Upgrades je Dungeon, kommt oft erst beim nächsten Abgleich ins Spiel.
 
+## Runs & Loot
+
+Das Addon schreibt in jedem Dungeon und Raid mit, wann welcher Boss lag, was ab grüner Qualität gedroppt ist und wer es bekommen hat. Die Historie findest du unter „Dungeons“ bei „Runs & Loot“. Sie liegt nur auf deinem PC (`history.json` neben den Einstellungen), und jeden Run kannst du dort löschen. Ob WoW alles verrät, hängt vom Spiel ab: Hält es einen Gewinner geheim, bleibt das Feld leer.
+
 ## Live-Karte
 
 Unter „Live“ zeigt die App den Dungeon, in dem du bist: Karte, Route, Bosse, deine Position und den möglichen Loot. „Eigenes Fenster“ öffnet sie für den zweiten Bildschirm.
@@ -35,7 +39,8 @@ Betrittst du einen Dungeon oder Raid, öffnet sich die Seite von selbst, und bei
 
 - Ohne weiteres Zutun liest die App das Kampflog. Das schreibt WoW in Schüben, also mit einer halben bis zwei Minuten Verzögerung.
 - Mit der Live-Verbindung geht es sofort. Du schaltest sie einmal ein. In Dungeons und Raids zeichnet das Addon dann eine kleine Leiste aus grauen Pixeln in die linke obere Ecke des Spiels, und die App liest diese Ecke vom Bildschirm ab. Sie liest keinen Speicher aus und schickt nichts ans Spiel. WoW muss im Fenstermodus oder im randlosen Vollbild laufen, und die Ecke muss frei sein.
-- Wo genau du in einem Dungeon stehst, gibt WoW an Addons nicht heraus. Live kennt die App deshalb den Raum, den genauen Punkt liefert das Kampflog nach.
+- Wo genau du in einem Dungeon stehst, gibt WoW an Addons nicht heraus. Genaue Punkte kommen nur aus dem Kampflog. Dazwischen zählt das Addon, wie weit du läufst, und der Pfeil geht so weit auf der Route mit. Das ist eine Schätzung: Läufst du einen anderen Weg, stimmt sie erst nach dem nächsten Kampf wieder.
+- Zieht ihr einen Boss an einer anderen Stelle als eingezeichnet, merkt sich die App den Platz.
 - Karten und Dungeonbilder kommen aus deinen eigenen Spieldateien, die App liest sie nur.
 
 ## BiS-Listen
@@ -63,7 +68,9 @@ Einstellungen liegen unter `%AppData%\GearCompass`.
 Windows warns on first start because the file is not signed: “More info”, then “Run anyway”.
 WoW only writes addon data to disk on `/reload` or logout, which is why syncing reloads the interface.
 
-The live page shows the map of the dungeon you are in, with route, bosses, position and possible loot. It follows the combat log, which WoW writes half a minute to two minutes behind. It opens by itself when you enter a dungeon or raid and goes back to the page before when you leave; the settings can turn that off. With the live link, which you switch on once, the addon draws a small strip of grey pixels in the upper left corner of the game while you are inside, and the app reads that corner of the screen; it reads no memory and sends nothing to the game. This needs windowed or borderless mode. WoW does not tell addons where exactly you stand inside a dungeon, so live the app knows the room, and the exact spot follows from the log. Maps and dungeon pictures come from your own game files.
+In every dungeon and raid the addon notes when each boss went down, what dropped (green or better) and who got it. The history is under “Dungeons”, “Runs & loot”. It stays on your PC, and you can delete any run there.
+
+The live page shows the map of the dungeon you are in, with route, bosses, position and possible loot. It follows the combat log, which WoW writes half a minute to two minutes behind. It opens by itself when you enter a dungeon or raid and goes back to the page before when you leave; the settings can turn that off. With the live link, which you switch on once, the addon draws a small strip of grey pixels in the upper left corner of the game while you are inside, and the app reads that corner of the screen; it reads no memory and sends nothing to the game. This needs windowed or borderless mode. WoW does not tell addons where exactly you stand inside a dungeon. Exact spots come from the log only; in between the addon counts how far you run and the arrow goes that far along the route, which is a guess until the next fight. Maps and dungeon pictures come from your own game files.
 
 The app looks for new versions every hour; one click replaces app and addon. Item data updates by itself.
 

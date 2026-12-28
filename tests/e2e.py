@@ -8,6 +8,12 @@ ad=f'{fl}/Interface/AddOns/GearCompass'; PORT='47999'
 STRIP=f'{T}/strip.raw'
 p=subprocess.Popen([BIN,'-no-window','-offline','-dir',f'{T}/cfg','-port',PORT,'-strip',STRIP])
 U=f'http://127.0.0.1:{PORT}/api/'
+def listen(): # like an open window: without one the app closes itself after a while
+    while True:
+        try:
+            for _ in urllib.request.urlopen(U+'events'): pass
+        except OSError: time.sleep(.5)
+import threading; threading.Thread(target=listen,daemon=True).start()
 def get(x): return json.load(urllib.request.urlopen(U+x))
 def post(x,b,hd={'X-GearCompass':'1'}): return json.load(urllib.request.urlopen(urllib.request.Request(U+x,json.dumps(b).encode(),{'Content-Type':'application/json',**hd})))
 def ok(c,m):
@@ -23,7 +29,7 @@ ok(post('op',{'char':s['char'],'op':'import'}).get('error')=='nochar' and get('s
 ok(post('settings',{'wowDir':f'{wow}/_retail_'}).get('error')=='wrongflavor','rejects another WoW version')
 ok(post('settings',{'wowDir':'/nope'}).get('error')=='nofolder','rejects a missing folder')
 ok(post('settings',{'wowDir':f'"{wow}"'}).get('ok'),'takes the WoW folder')
-ok(post('install',{}).get('ok') and sorted(os.listdir(ad))==['Alert.lua','AppData.lua','Core.lua','Data.lua','GearCompass.toc','ItemIndex.lua','Live.lua','Look.lua','Talents.lua','UI.lua','Upgrades.lua','media'],'installs the addon')
+ok(post('install',{}).get('ok') and sorted(os.listdir(ad))==['Alert.lua','AppData.lua','Core.lua','Data.lua','GearCompass.toc','ItemIndex.lua','Live.lua','Look.lua','Runs.lua','Talents.lua','UI.lua','Upgrades.lua','media'],'installs the addon')
 try: post('op',{'char':'x','items':[1],'op':'add'},{}); ok(False,'csrf')
 except urllib.error.HTTPError as e: ok(e.code==403,'refuses requests from other web pages')
 try: urllib.request.urlopen(urllib.request.Request(U+'state',headers={'Host':'evil.example'})); ok(False,'host')
@@ -267,14 +273,68 @@ L6.execute('SIM.target="Creature-0-4442-229-500-9816-0000"; SIM_FIRE("PLAYER_TAR
 L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); ok(hold(lambda:here()==''),'leaving is noticed at once'); play(50); ok(not ns6.isLive(),'and the strip is gone')
 L6.execute('SIM.equip[1]=13404; SIM_FIRE("PLAYER_EQUIPMENT_CHANGED")'); play(20)
 L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); ok(hold(lambda:here()=='Upper Blackrock Spire'),'and so is coming in'); play(40); ok(ns6.isLive() and 3068 in get('live')['down'],'back from the vendor the bosses are still done')
-ch=get('character?char='+key_q); ok(next(z for z in ch['slots'] if z['slot']==1).get('id')==13404,'gear changed outside arrives as well')
-save(L6); L8,ns8=client(open(sv).read()); L8.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD"); for i=1,5 do SIM_RUNTIMERS() end'); ok(list(ns8.runKills(229).values())==[3068],'a reload does not forget them either')
+hold(lambda:next(z for z in get('character?char='+key_q)['slots'] if z['slot']==1).get('id')==13404); ch=get('character?char='+key_q); ok(next(z for z in ch['slots'] if z['slot']==1).get('id')==13404,'gear changed outside arrives as well')
+save(L6); L8,ns8=client(open(sv).read()); L8.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD"); for i=1,5 do SIM_RUNTIMERS() end'); ok(list(ns8.runCheck()[3].values())==[3068],'a reload does not forget them either')
 L6.execute('SIM.target="Creature-0-4442-229-500-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")'); play(8); ok(3068 in get('live')['down'],'same copy, same run')
 L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()=='')
 L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); L6.execute('SIM.target="Creature-0-4442-229-777-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")'); play(8); ok(get('live')['down']==[],'another copy of the dungeon starts from nothing')
 L6.execute('SIM_FIRE("ENCOUNTER_END",3068,"The Beast",1,10,1)'); play(8); ok(get('live')['down']==[3068],'a kill in the new run')
 L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Stratholme has been reset.")'); ok(ns6.me.run is not None,'another dungeon was reset'); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Blackrock Spire has been reset.")'); ok(ns6.me.run is None,'this one was reset: nothing is kept')
 L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); play(6); ok(get('live')['down']==[],'and the app starts anew'); L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
+# ---- between the chunks of the log the arrow goes as far as the player runs
+L6.execute('SIM.room=""; SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); play(8); a0=get('live'); play(10); a1=get('live'); ok(not a1.get('guess') and a1['pos']['x']==a0['pos']['x'],'standing still: the arrow stays')
+L6.execute('SIM.speed=7'); play(60); L6.execute('SIM.speed=0'); play(3); a2=get('live'); yd=((a2['pos']['x']-a1['pos']['x'])**2+(a2['pos']['y']-a1['pos']['y'])**2)**.5
+ok(a2.get('guess') and not a2['pos']['exact'] and yd>.01 and 'face' in a2,'running: it goes along the way, and says it is a guess (%.3f)'%yd)
+L6.execute('SIM.combat=true; SIM.speed=7'); play(20); a3=get('live'); ok(abs(a3['pos']['x']-a2['pos']['x'])<.004,'running about in a fight does not count'); L6.execute('SIM.combat=false; SIM.speed=0; SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
+# ---- what drops and who gets it
+runs=lambda k='':get('runs'+('?key='+k if k else ''))
+old=len(runs()['runs']); ok(old>=2 and runs()['runs'][0]['key']=='Upper Blackrock Spire' and [b['enc'] for b in runs()['runs'][0]['bosses']]==[3068],'the runs so far are in the history, with their kills')
+NAMES=json.load(gzip.open(HERE+'/../data/gear.json.gz'))['items']; LK=lambda i,n=None,c='ff0070dd':'|c%s|Hitem:%d::::::::60:::::|h[%s]|h|r'%(c,i,n or NAMES[str(i)]['n'])
+L6.execute('SIM.party={party1={"Grimtotem","Warrior"},party2={"Zul-Ära","Priest","Anderer Realm"},party3={"Hexana","Mage"}}; SIM.target=nil')
+L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); L6.execute('SIM.target="Creature-0-4442-229-888-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")')
+fire=lambda e,*a:L6.globals().SIM_FIRE(e,*a)
+fire('CHAT_MSG_LOOT','Grimtotem receives loot: '+LK(12607,'Brilliant Chromatic Scale','ff1eff00')+'.'); fire('CHAT_MSG_LOOT','You receive loot: '+LK(2589,'Linen Cloth','ffffffff')+'x3.')
+fire('ENCOUNTER_START',3063,'Rend',1,10); fire('ENCOUNTER_END',3063,'Rend',1,10,1)
+L6.execute('SIM.names={[12590]="%s",[12939]="%s"}'%(NAMES['12590']['n'],NAMES['12939']['n'])); L6.execute('SIM.rolls={[21]=12590,[22]=12939,[23]=12939}'); [fire('START_LOOT_ROLL',r,60000) for r in (21,22,23)]
+L6.execute('SIM.lootw={12590,12939,12939}; SIM_FIRE("LOOT_OPENED"); SIM_FIRE("LOOT_CLOSED"); SIM_FIRE("LOOT_OPENED"); SIM.lootw=nil')
+def drop(k,item,who=None,cls=None,state=0,roll=None,me=False,passed=False):
+    w='nil' if not who else '{playerName="%s",playerClass="%s",isSelf=%s,state=%d,roll=%s,isWinner=true,playerGUID="x"}'%(who,cls,str(me).lower(),state,roll or 'nil')
+    L6.execute('SIM.hist[3063]=SIM.hist[3063] or {}; SIM.hist[3063][%d]={lootListKey=%d,itemHyperlink="%s",winner=%s,allPassed=%s}; SIM_FIRE("LOOT_HISTORY_UPDATE_DROP",3063,%d)'%(k,k,LK(item),w,str(passed).lower(),k))
+drop(1,12590); drop(2,12939); drop(3,12939)
+drop(1,12590,'Te\\"stheld','SHAMAN',0,97,me=True); drop(2,12939,'Zul-Ära-AndererRealm','PRIEST',3,41); drop(3,12939,passed=True)
+fire('CHAT_MSG_LOOT','You receive loot: '+LK(12590)+'.'); fire('CHAT_MSG_LOOT','Zul-Ära-AndererRealm receives loot: '+LK(12939)+'.')
+fire('CHAT_MSG_LOOT','Hexana receives loot: '+LK(8126,"Myrmidon's Breastplate of the Monkey",'ff1eff00')+'.')
+t0=time.time()
+ok(hold(lambda:(lambda r:len(r['rest'])==2 and r['bosses'] and len(r['bosses'][0]['drops'])==3 and any(x.get('roll')=='p' for x in r['bosses'][0]['drops']))(runs()['runs'][0]),150),'drops arrive while playing, after %.1f s'%(time.time()-t0)); r=runs()['runs'][0]
+dr={(x['id'],x.get('who'),x.get('class'),x.get('me',False),x.get('roll')) for x in r['bosses'][0]['drops']}
+ok(len(runs()['runs'])==old+1 and r['bosses'][0]['enc']==3063 and dr=={(12590,'Te"stheld',7,True,'n97'),(12939,'Zul-Ära-AndererRealm',5,False,'g41'),(12939,None,None,False,'p')},'who got what, with the roll, each item once: '+str(dr))
+ok({(x['id'],x['who'],x['class'],x['name']['en']) for x in r['rest']}=={(12607,'Grimtotem',1,r['rest'][[x['id'] for x in r['rest']].index(12607)]['name']['en']),(8126,'Hexana',8,"Myrmidon's Breastplate of the Monkey")},'other loot, with random endings; cloth is left out: '+str([(x['id'],x['who'],x['name']['en']) for x in r['rest']]))
+ok([m['name'] for m in r['group']]==['Te"stheld','Grimtotem','Zul-Ära-AndererRealm','Hexana'] and [m['class'] for m in r['group']]==[7,1,5,8],'who was there: '+str(r['group']))
+ok(get('live')['run']['id']==r['id'],'the live page has the drops too')
+T=runs('Upper%20Blackrock%20Spire')['tally']; ok(T['runs']==old+1 and T['kills']['3068']>=2 and T['items']['3063']['12939']['n']==2 and T['items']['3063']['12590']['mine']==1,'what the runs add up to: '+str(T['kills']))
+ok(get('instance?key=Upper%20Blackrock%20Spire&char='+key_q)['tally']['runs']==old+1,'the page of the dungeon has it')
+same=lambda:json.dumps([{**x,'end':0} for x in runs()['runs']]); keep=same(); save(L6); time.sleep(.8); ok(same()==keep,'the same runs from the saved file change nothing')
+L8,ns8=client(open(sv).read()); L8.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); L8.globals().SIM_FIRE('CHAT_MSG_LOOT','Hexana receives loot: '+LK(12605)+'.'); save(L8); time.sleep(.8); q=runs(); ok(len(q['runs'])==old+1 and any(b['kind']=='rare' and b['drops'][0]['id']==12605 for b in q['runs'][0]['bosses']),'after a reload the run goes on, and rare ones are found by their loot')
+L9=lua51.LuaRuntime(unpack_returned_tuples=True,encoding='utf-8'); L9.execute(SIM+' SIM.deLoot=true'); L9.execute(open(HERE+'/wowsim.lua').read()); ns9=L9.table(); ld9=L9.eval('function(src,name,ns) local f=assert(loadstring(src,name)); return f("GearCompass",ns) end')
+[ld9(open(f'{ad}/{f}',encoding='utf-8').read(),'@'+f,ns9) for f in [l.strip() for l in open(f'{ad}/GearCompass.toc') if l.strip() and l[0]!='#']]
+L9.execute('SIM_FIRE("ADDON_LOADED","GearCompass"); SIM_FIRE("PLAYER_LOGIN"); SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); L9.globals().SIM_FIRE('CHAT_MSG_LOOT','Hexana bekommt Beute: '+LK(12605)+'.'); L9.globals().SIM_FIRE('CHAT_MSG_LOOT','Ihr erhaltet Beute: '+LK(12590)+'x2.')
+ok([str(x).split('|')[3:6] for x in ns9.me.runs[1].d.values()]==[['Hexana','','1'],['Te"stheld','SHAMAN','2']],'the German game says it differently: '+str(list(ns9.me.runs[1].d.values())))
+# the game may keep any of this secret: touching such a value is an error, so nothing may be done with it
+L9=lua51.LuaRuntime(unpack_returned_tuples=True,encoding='utf-8'); L9.execute(SIM); L9.execute('''SECRET=setmetatable({},{__index=function() error("secret") end,__concat=function() error("secret") end,__eq=function() error("secret") end,__lt=function() error("secret") end,__add=function() error("secret") end,__call=function() error("secret") end});''')
+L9.execute(open(HERE+'/wowsim.lua').read()); L9.execute('function issecretvalue(v) return rawequal(v,SECRET) end'); ns9=L9.table(); ld9=L9.eval('function(src,name,ns) local f=assert(loadstring(src,name)); return f("GearCompass",ns) end')
+[ld9(open(f'{ad}/{f}',encoding='utf-8').read(),'@'+f,ns9) for f in [l.strip() for l in open(f'{ad}/GearCompass.toc') if l.strip() and l[0]!='#']]
+L9.execute('''GearCompass_AppData={live="dungeon"}; SIM_FIRE("ADDON_LOADED","GearCompass"); SIM_FIRE("PLAYER_LOGIN"); SIM.party={party1={"A","Mage"}}; SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")
+ SIM_FIRE("ENCOUNTER_END",3063,SECRET,1,10,1); SIM_FIRE("ENCOUNTER_END",SECRET,SECRET,1,10,SECRET); SIM_FIRE("ENCOUNTER_START",SECRET)
+ SIM_FIRE("CHAT_MSG_LOOT",SECRET); SIM_FIRE("CHAT_MSG_SYSTEM",SECRET); SIM_FIRE("START_LOOT_ROLL",SECRET); SIM_FIRE("LOOT_HISTORY_UPDATE_DROP",SECRET,1); SIM_FIRE("ENCOUNTER_LOOT_RECEIVED",3063,SECRET,SECRET,SECRET,SECRET,SECRET)
+ local link="|cff0070dd|Hitem:12939::::::::60:::::|h[x]|h|r"
+ SIM.hist[3063]={{lootListKey=1,itemHyperlink=link,winner=SECRET,allPassed=SECRET},{lootListKey=2,itemHyperlink=link,winner={playerName=SECRET,playerClass=SECRET,isSelf=SECRET,state=SECRET,roll=SECRET}},{lootListKey=SECRET,itemHyperlink=SECRET}}
+ SIM_FIRE("LOOT_HISTORY_UPDATE_ENCOUNTER",3063)
+ SIM.lootw={1}; GetLootSlotLink=function() return SECRET end; GetLootSourceInfo=function() return SECRET end; SIM_FIRE("LOOT_OPENED"); GetNumLootItems=function() return SECRET end; SIM_FIRE("LOOT_OPENED")
+ GetUnitSpeed=function() return SECRET end; IsPlayerMoving=function() return SECRET end; UnitName=function() return SECRET,SECRET end; UnitClass=function() return SECRET,SECRET end; UnitGUID=function() return SECRET end; SIM_FIRE("PLAYER_TARGET_CHANGED")
+ SIM_FIRE("ENCOUNTER_END",3068,"x",1,10,1); for i=1,30 do SIM_RUNTIMERS() end''')
+r9=ns9.me.runs[1]; ok(len(ns9.me.runs)==1 and [k.split(':')[0] for k in r9.k.values()]==['3063','3068'] and len(r9.d)==2 and ns9.isLive(),'secret values break nothing, what is open is written down: '+str(list(r9.d.values())))
+gone=runs()['runs'][-1]['id']; ok(post('forget',{'run':gone}).get('ok') and all(x['id']!=gone for x in runs()['runs']) and 'error' in post('forget',{'run':'x'}),'a run can be taken out'); save(L6); time.sleep(.6); ok(all(x['id']!=gone for x in runs()['runs']),'and stays out')
+L6.execute('SIM.zone=nil; SIM.map=0; SIM.party={}; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
 ok(post('settings',{'liveAlways':True}).get('ok') and 'live = "always"' in open(f'{ad}/AppData.lua').read(),'the strip can stay outside too'); L8,ns8=client(open(sv).read()); L8.execute('for i=1,5 do SIM_RUNTIMERS() end'); ok(ns8.isLive(),'and then it does'); post('settings',{'liveAlways':False})
 ok(post('settings',{'auto':False}).get('ok') and get('state')['auto']==False and post('settings',{'auto':True}).get('ok') and get('state')['auto'],'opening by itself can be switched off')
 ok(post('settings',{'live':False}).get('ok') and 'live = false' in open(f'{ad}/AppData.lua').read(),'the live link can be switched off')

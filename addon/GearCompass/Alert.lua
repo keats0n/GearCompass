@@ -1,5 +1,5 @@
 local _, ns = ...
-local L, try, secret = ns.L, ns.try, ns.secret
+local L, try, secret, plain = ns.L, ns.try, ns.secret, ns.plain
 -- Something from the list has dropped: a small banner next to the window where it is rolled for or picked up.
 local pool, live = {}, {}
 
@@ -133,7 +133,7 @@ end
 on.CANCEL_ALL_LOOT_ROLLS = function() for r in pairs(rolls) do away("roll" .. r) end rolls = {}; tell() end
 function on.LOOT_OPENED()
   local n = 0
-  for i = 1, (try(GetNumLootItems) or 0) do
+  for i = 1, (plain(GetNumLootItems) or 0) do
     local link = try(GetLootSlotLink, i)
     local id = type(link) == "string" and not secret(link) and ns.parseItem(link)
     if wanted(id) then

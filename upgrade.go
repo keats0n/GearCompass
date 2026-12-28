@@ -472,6 +472,7 @@ type InstView struct {
 	Quests []LootQuest `json:"quests"`
 	Unit   string      `json:"unit"`
 	Total  int         `json:"total"`
+	Tally  *Tally      `json:"tally,omitempty"` // from the player's own runs
 }
 type InstSum struct {
 	Dungeon

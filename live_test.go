@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"math/rand"
 	"slices"
@@ -259,6 +260,175 @@ func TestRun(t *testing.T) {
 	is("the next wing", b, ka)
 }
 
+// Somebody runs through every dungeon, not quite straight, fights now and then, and the log comes in chunks. The guess
+// has to be much closer than the last place the log knew.
+func TestGuess(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewSource(1))
+	runs := 0
+	for _, in := range d.l.Instances {
+		g := guide().Inst[in.Name]
+		if g == nil {
+			continue
+		}
+		now := time.Date(2026, 12, 28, 20, 0, 0, 0, time.Local)
+		var l Live
+		l.enter(d, in.Name, in.Map, now)
+		way := l.chain()
+		if len(way) < 2 || way[len(way)-1].s < 250 {
+			continue
+		}
+		world := func(p wayPoint) (x, y float64) {
+			for _, f := range g.Floors {
+				if f.ID == p.f {
+					return f.World[2] - p.y*(f.World[2]-f.World[0]), f.World[3] - p.x*(f.World[3]-f.World[1])
+				}
+			}
+			return
+		}
+		type boss struct {
+			s   float64
+			enc int
+		}
+		var bosses []boss
+		last := 0.
+		for _, s := range g.Stops {
+			if at, off := l.passes(s.Floor, s.X, s.Y); s.Kind == "boss" && len(at) > 0 && off < 60 && len(s.Enc) > 0 {
+				for _, z := range at {
+					if z >= last {
+						last = z
+						bosses = append(bosses, boss{z, s.Enc[0]})
+						break
+					}
+				}
+			}
+		}
+		var kills []int
+		var pending strings.Builder
+		var errs, old []float64
+		done, foot, pause := 0., 0., 0
+		var exact wayPoint
+		flush := now.Add(time.Minute)
+		for tick := 0; done < way[len(way)-1].s && tick < 40000; tick++ {
+			now = now.Add(250 * time.Millisecond)
+			fight := pause > 0
+			if fight {
+				pause--
+				foot += 7 * .25 * rng.Float64() * .5
+			} else {
+				done += 7 * .25
+				foot += 7 * .25 * (1 + .2*rng.Float64())
+				if len(bosses) > 0 && done >= bosses[0].s {
+					kills, bosses, pause = append(kills, bosses[0].enc), bosses[1:], 120
+				} else if rng.Intn(100) == 0 {
+					pause = 60 // trash
+				}
+			}
+			p, _ := l.onWay(done)
+			w, h := l.scale(p.f)
+			p.x += math.Sin(done/20) * 5 / w
+			p.y += math.Cos(done/17) * 5 / h
+			l.feedStrip(d, stripStatus{Map: in.Map, In: true, Face: math.NaN(), Combat: fight, Kills: kills, Total: len(kills), Walk: int(foot*2) % 256}, 60, now)
+			if fight && tick%8 == 0 {
+				x, y := world(p)
+				pending.WriteString(now.Format("1/2/2006 15:04:05.000") + fmt.Sprintf(`  SPELL_CAST_SUCCESS,Player-1-2,"x",0x511,0x0,0000000000000000,nil,0x80000000,0x80000000,331,"Healing Wave",0x8,Player-1-2,0000000000000000,1,1,1,1,1,0,0,0,0,1,1,0,%.2f,%.2f,0,1.5,60`, x, y) + "\n")
+			}
+			if now.After(flush) {
+				l.feedLog(d, pending.String(), 60, now)
+				pending.Reset()
+				flush = now.Add(time.Duration(40+rng.Intn(60)) * time.Second)
+				if l.exact != nil {
+					exact = wayPoint{f: l.exact.f, x: l.exact.x, y: l.exact.y}
+				}
+			}
+			q := l.guess()
+			dist := func(a wayPoint) float64 {
+				if a.f != p.f {
+					return 200
+				}
+				return min(200, math.Hypot((a.x-p.x)*w, (a.y-p.y)*h))
+			}
+			if tick%20 == 0 && exact.f != 0 {
+				errs, old = append(errs, dist(wayPoint{f: q.f, x: q.x, y: q.y})), append(old, dist(exact))
+			}
+		}
+		if len(errs) == 0 {
+			continue
+		}
+		slices.Sort(errs)
+		slices.Sort(old)
+		at := func(l []float64, q float64) float64 { return l[int(float64(len(l)-1)*q)] }
+		runs++
+		if at(errs, .5) > 15 || at(errs, .5) > at(old, .5)/2 {
+			t.Error(in.Name, "the guess is not worth it")
+		}
+		t.Logf("%-32s way %5.0f yd  guess: half within %3.0f, 90%% within %3.0f   log alone: %3.0f, %3.0f", in.Name, way[len(way)-1].s, at(errs, .5), at(errs, .9), at(old, .5), at(old, .9))
+	}
+	if runs < 15 {
+		t.Error("only", runs)
+	}
+}
+
+// The log tells where a boss was pulled. If our map has it elsewhere, the map gives way; one odd pull does not count later.
+func TestPlacesLearned(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const in = "Ragefire Chasm"
+	g := guide().Inst[in]
+	stop := func() *gStop {
+		for i := range g.Stops {
+			if g.Stops[i].N == "Oggleflint" {
+				return &g.Stops[i]
+			}
+		}
+		return nil
+	}
+	x0, y0 := stop().X, stop().Y
+	if math.Abs(x0-.5605) > .001 || math.Abs(y0-.38) > .001 {
+		t.Error("Oggleflint stands", x0, y0)
+	}
+	w := g.Floors[0].World
+	now := time.Now()
+	pull := func(p Places, u, v float64) bool {
+		var l Live
+		l.enter(d, in, 389, now.Add(-time.Hour))
+		line := func(s string) string { return now.Format("1/2/2006 15:04:05.000") + "  " + s + "\n" }
+		at := fmt.Sprintf("%.2f,%.2f", w[2]-v*(w[2]-w[0]), w[3]-u*(w[3]-w[1]))
+		hit := func(npc, at string) string {
+			return line(`SWING_DAMAGE,Creature-0-1-389-7-` + npc + `-0,"x",0x10a48,0x0,Player-1-2,"y",0x511,0x0,Creature-0-1-389-7-` + npc + `-0,0000000000000000,1,1,1,1,1,0,0,0,0,1,1,0,` + at + `,0,1.5,16,5,5,-1,1,0,0,0,nil,nil,nil`)
+		}
+		l.feedLog(d, hit("11517", "-100.00,50.00")+line(`ENCOUNTER_START,2732,"Oggleflint",1,5,389`)+hit("11318", "-90.00,40.00")+hit("11517", at)+hit("11517", "-60.00,20.00")+line(`ENCOUNTER_END,2732,"Oggleflint",1,5,1,1000`), 60, now)
+		if len(l.found) != 1 || l.found[0].enc != 2732 {
+			t.Fatal("found", l.found)
+		}
+		p.add(l.found[0].inst, l.found[0].enc, l.found[0].at)
+		return p.apply(in)
+	}
+	p := Places{}
+	if pull(p, x0+.01, y0) || stop().X != x0 {
+		t.Error("a few yards do not matter")
+	}
+	p = Places{}
+	if !pull(p, .3, .3) || math.Abs(stop().X-.3) > .001 {
+		t.Error("not learned", stop().X)
+	}
+	dir := t.TempDir()
+	p.save(dir)
+	if q := loadPlaces(dir); len(q[in][2732]) != 1 {
+		t.Error("not kept", q)
+	}
+	pull(p, x0, y0)
+	pull(p, x0+.01, y0)
+	if math.Abs(stop().X-x0) > .001 || math.Abs(stop().Y-y0) > .001 {
+		t.Error("the odd one still counts", stop().X, stop().Y)
+	}
+}
+
 // Every place on every map can be found again from the coordinates of the world, and every boss of the loot list has one.
 func TestPlaces(t *testing.T) {
 	bad, n := 0, 0
@@ -270,7 +440,7 @@ func TestPlaces(t *testing.T) {
 					continue
 				}
 				n++
-				p := l.place(f.World[2]-s.Y*(f.World[2]-f.World[0]), f.World[3]-s.X*(f.World[3]-f.World[1]))
+				p := l.place(f.World[2]-s.Y*(f.World[2]-f.World[0]), f.World[3]-s.X*(f.World[3]-f.World[1]), 0)
 				if p == nil {
 					t.Error(name, s.N, "lies nowhere")
 				} else if p.f != s.Floor {

@@ -82,7 +82,14 @@ function try(f, ...)
   if ok then return a, b, c, d end
 end
 
-ns.secret, ns.try = secret, try
+-- the first thing a function gives, unless it fails or the game keeps it secret
+local function plain(f, ...)
+  local v = try(f, ...)
+  if v == nil or secret(v) then return nil end
+  return v
+end
+
+ns.secret, ns.try, ns.plain = secret, try, plain
 
 -- ------------------------------------------------------------------ item index
 local byID = {}
@@ -635,6 +642,7 @@ function on.PLAYER_LOGIN()
   ns.sent = gearLine(me) -- this is what was saved, and so what the app has read
   if ns.setupUI then ns.setupUI() end
   if ns.setupAlert then ns.setupAlert() end
+  if ns.setupRuns then ns.setupRuns() end
   if ns.setupLive then ns.setupLive() end
   later()
 end

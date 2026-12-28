@@ -61,14 +61,26 @@ function UnitAffectingCombat() return SIM.combat or false end
 function UnitIsDeadOrGhost() return SIM.dead == true end
 function UnitGUID(u) return u == "target" and SIM.target or nil end
 INSTANCE_RESET_SUCCESS = "%s has been reset."
+LOOT_ITEM, LOOT_ITEM_SELF = SIM.deLoot and "%s bekommt Beute: %s." or "%s receives loot: %s.", SIM.deLoot and "Ihr erhaltet Beute: %s." or "You receive loot: %s."
+LOOT_ITEM_MULTIPLE, LOOT_ITEM_SELF_MULTIPLE = SIM.deLoot and "%s erhält Beute: %sx%d." or "%s receives loot: %sx%d.", SIM.deLoot and "Ihr erhaltet Beute: %sx%d." or "You receive loot: %sx%d."
+SIM.party, SIM.hist = {}, {}
+function UnitExists(u) return u == "player" or SIM.party[u] ~= nil end
+function UnitClass(u) if u == "player" then return "Shaman", "SHAMAN", 7 end local p = SIM.party[u]; return p[2], p[2]:upper(), 1 end
+function IsInRaid() return false end
+SIM.clock = 0
+function GetTime() SIM.clock = SIM.clock + 0.1; return SIM.clock end
+function GetUnitSpeed() return SIM.speed or 0, 7, 7, 4 end
+function IsPlayerMoving() return (SIM.speed or 0) > 0 end
+C_LootHistory = { GetSortedInfoForDrop = function(e, k) return SIM.hist[e][k] end, GetSortedDropsForEncounter = function(e) return SIM.hist[e] end }
+function GetLootSourceInfo(i) return "Creature-0-4442-229-500-10429-000" .. (SIM.corpse or 1), 1 end
 function IsResting() return false end
-function GetLootRollItemLink(r) return SIM.rolls[r] and "|cff0070dd|Hitem:" .. SIM.rolls[r] .. "::::::::60:::::|h[x]|h|r" end
+function GetLootRollItemLink(r) return SIM.rolls[r] and "|cff0070dd|Hitem:" .. SIM.rolls[r] .. "::::::::60:::::|h[" .. (SIM.names and SIM.names[SIM.rolls[r]] or "x") .. "]|h|r" end
 function GetNumLootItems() return #(SIM.lootw or {}) end
-function GetLootSlotLink(i) return "|cff0070dd|Hitem:" .. SIM.lootw[i] .. "::::::::60:::::|h[x]|h|r" end
+function GetLootSlotLink(i) return "|cff0070dd|Hitem:" .. SIM.lootw[i] .. "::::::::60:::::|h[" .. (SIM.names and SIM.names[SIM.lootw[i]] or "x") .. "]|h|r" end
 bit = bit or { bxor = function(a, b) local r, p = 0, 1; while a > 0 or b > 0 do local x, y = a % 2, b % 2; if x ~= y then r = r + p end; a, b, p = (a - x) / 2, (b - y) / 2, p * 2 end return r end }
 UISpecialFrames, SlashCmdList, LEVEL = {}, {}, "Stufe"
 ITEM_QUALITY_COLORS = {}; for i = 0, 7 do ITEM_QUALITY_COLORS[i] = { hex = "|cff00000" .. i } end
-Enum = { TooltipDataType = { Item = 0 } }
+Enum = { TooltipDataType = { Item = 0 }, EncounterLootDropRollState = { NeedMainSpec = 0, NeedOffSpec = 1, Transmog = 2, Greed = 3, NoRoll = 4, Pass = 5 } }
 TooltipDataProcessor = { AddTooltipPostCall = function(_, f) SIM_TIP = f end }
 C_Timer = { After = function(t, f) SIM_TIMERS[#SIM_TIMERS + 1] = { t, f } end }
 function hooksecurefunc(n, f) SIM_HOOKS[n] = SIM_HOOKS[n] or {}; table.insert(SIM_HOOKS[n], f) end
@@ -80,8 +92,9 @@ function IsModifiedClick() return false end
 function InCombatLockdown() return false end
 function issecretvalue(v) return v == "SECRET" end
 function GetLocale() return "deDE" end
-function GetServerTime() SIM.now = SIM.now + 1; return SIM.now end
-function UnitName() return "Te\"stheld" end
+SIM.began = os.time()
+function GetServerTime() return SIM.now + os.time() - SIM.began end
+function UnitName(u) if u and u ~= "player" then local p = SIM.party[u]; return p[1], p[3] end return "Te\"stheld" end
 function GetRealmName() return "Everlook" end
 function UnitLevel() return SIM.level end
 function UnitFactionGroup() return "Horde", "Horde" end

@@ -37,16 +37,17 @@ type gFloor struct {
 	Mini  [][]float64 `json:"m"` // the pictures of the minimap: file, place and size, texture corners, level
 }
 type gStop struct {
-	Floor    int     `json:"f"`
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
-	Kind     string  `json:"k"`
-	Enc      []int   `json:"e"`
-	N        string  `json:"n"`
-	De       string  `json:"de"`
-	Note     string  `json:"t"`
-	NoteDe   string  `json:"td"`
-	Optional bool    `json:"optional"`
+	Floor    int         `json:"f"`
+	X        float64     `json:"x"`
+	Y        float64     `json:"y"`
+	Kind     string      `json:"k"`
+	Enc      []int       `json:"e"`
+	N        string      `json:"n"`
+	De       string      `json:"de"`
+	Note     string      `json:"t"`
+	NoteDe   string      `json:"td"`
+	Optional bool        `json:"optional"`
+	was      *[3]float64 // where our map has it, if the player has found it elsewhere
 }
 type gPath struct {
 	Floor int       `json:"f"`

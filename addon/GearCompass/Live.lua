@@ -1,5 +1,5 @@
 local _, ns = ...
-local try, secret = ns.try, ns.secret
+local try, secret, plain, dungeon = ns.try, ns.secret, ns.plain, ns.inDungeon
 -- The live link to the app: 96 x 4 dark squares in the upper left corner of the screen, a bit each. The app looks at
 -- that corner; nothing can come back this way. Keep it in step with strip.go, where the layout is described.
 local COLS, ROWS, SIZE, BYTES = 96, 4, 3, 48
@@ -8,11 +8,10 @@ local floor = math.floor
 local strip, cells, shown = nil, {}, {}
 local seq, turn = 0, 0
 local texts, queue = {}, {}
-local fight, kills, lastMap = 0, {}, nil
 local always -- also outside of dungeons
 local before
 local inDungeon, linger = false, 0
-local unsure = true -- just came in: is it still the same run?
+local walked, walkedAt = 0, nil -- yards on foot
 
 local function crc(b, from, to)
   local c = 65535
@@ -54,39 +53,8 @@ function ns.hash(s)
   return h
 end
 
-local function plain(f, ...)
-  local v = try(f, ...)
-  if v == nil or secret(v) then return nil end
-  return v
-end
-
--- The bosses that are done are remembered: a run goes on after a death outside, a reload or a trip to the vendor.
--- It is another one once the instance was reset, after half an hour, or when its creatures come from another copy
--- than before. That can only happen while you are outside, so it is asked once after coming in.
-local function dungeon()
-  local _, kind = GetInstanceInfo()
-  return secret(kind) or kind == "party" or kind == "raid"
-end
-function ns.runKills(map)
-  local run, out = ns.me and ns.me.run, {}
-  if not run or run.map ~= map or not dungeon() or GetServerTime() - (run.t or 0) > 1800 then return out end
-  for id in tostring(run.k or ""):gmatch("%d+") do out[#out + 1] = tonumber(id) end
-  return out
-end
-local function keepRun(uid)
-  if not ns.me or not lastMap or lastMap == 0 or not dungeon() then return end
-  local run = ns.me.run
-  if not run or run.map ~= lastMap then run = { map = lastMap }; ns.me.run = run end
-  local name = GetInstanceInfo()
-  if not secret(name) then run.name = name end
-  run.t, run.k, run.uid = GetServerTime(), table.concat(kills, ","), uid or run.uid
-end
-
 local function status()
-  local _, kind, _, _, _, _, _, map = GetInstanceInfo()
-  if secret(map) or type(map) ~= "number" then map = 0 end
-  if map ~= lastMap then lastMap, fight, kills, unsure = map, 0, ns.runKills(map), true end
-  local inside = secret(kind) or kind ~= "none"
+  local map, inside, fight, kills = ns.runCheck()
   local room = plain(GetMinimapZoneText) or ""
   if type(room) ~= "string" then room = "" end
   local h = room ~= "" and ns.hash(room) or 0
@@ -100,6 +68,7 @@ local function status()
     local k = kills[from + i] or 0
     d[12 + i * 2 - 1], d[12 + i * 2] = floor(k / 256) % 256, k % 256
   end
+  d[41] = floor(walked * 2) % 256 -- so the app can move the arrow on until the game tells the next place
   return d
 end
 
@@ -176,7 +145,16 @@ local function wanted()
   return inDungeon
 end
 
-local slow, rest = 0, 0
+-- How far the player has come. In dungeons the game tells neither place nor direction, only how fast one moves.
+local function walk()
+  local now = GetTime()
+  local speed = plain(GetUnitSpeed, "player")
+  if type(speed) ~= "number" then speed = plain(IsPlayerMoving) and 7 or 0 end
+  if walkedAt then walked = (walked + speed * math.min(0.5, now - walkedAt)) % 128 end
+  walkedAt = now
+end
+
+local slow, whose, TURNS = 0, 0, { 1, 2, 4, 5 }
 local function tick()
   if wanted() then linger = 40 else linger = linger - 1 end
   if linger <= 0 then -- outside for four seconds: the app has seen it
@@ -187,8 +165,7 @@ local function tick()
     strip:Show()
     for _, t in pairs(texts) do t.left = 3 end -- what has changed in the meantime
   end
-  rest = rest + 1
-  if rest % 100 == 0 then keepRun() end
+  walk()
   slow = slow + 1
   if slow % 10 == 1 then
     local g, l = gearText(), listText()
@@ -196,12 +173,17 @@ local function tick()
     if l then say(2, l) end
     local q = questText()
     if q then say(4, q) end
+    local r = ns.runText()
+    if r then say(5, r) end
   end
   turn = turn + 1
   if turn % 2 == 0 then
-    for _, ch in ipairs({ 3, 2, 1, 4 }) do -- what is rolled for goes first
-      local t = texts[ch]
-      if t and t.left > 0 then return send(ch, page(ch, t)) end
+    local r = texts[3] -- what is rolled for goes first, the others take turns
+    if r and r.left > 0 then return send(3, page(3, r)) end
+    for _ = 1, #TURNS do
+      whose = whose % #TURNS + 1
+      local t = texts[TURNS[whose]]
+      if t and t.left > 0 then return send(TURNS[whose], page(TURNS[whose], t)) end
     end
     if turn % 40 == 0 then for _, t in pairs(texts) do t.left = 1 end end -- again now and then: the app may have started later
   end
@@ -246,32 +228,7 @@ function ns.setupLive()
   local f = CreateFrame("Frame")
   local on = {}
   function on.QUEST_TURNED_IN(id) if type(id) == "number" and not secret(id) then turned[#turned + 1] = id end end
-  function on.CHAT_MSG_SYSTEM(text) -- "Stratholme has been reset."
-    local run = ns.me and ns.me.run
-    if not run or not run.name or secret(text) or type(INSTANCE_RESET_SUCCESS) ~= "string" then return end
-    if text == INSTANCE_RESET_SUCCESS:format(run.name) and not dungeon() then ns.me.run = nil end
-  end
-  function on.PLAYER_TARGET_CHANGED()
-    local guid = plain(UnitGUID, "target")
-    if not unsure or type(guid) ~= "string" or not dungeon() then return end
-    local map, uid = guid:match("^Creature%-%d+%-%d+%-(%d+)%-(%d+)%-")
-    if not uid or tonumber(map) ~= lastMap then return end
-    local run = ns.me and ns.me.run
-    if run and run.map == lastMap and run.uid and run.uid ~= uid then kills = {} end
-    unsure = false
-    keepRun(uid)
-  end
   on.UI_SCALE_CHANGED, on.DISPLAY_SIZE_CHANGED = rescale, rescale
-  function on.ENCOUNTER_START(id) if type(id) == "number" and not secret(id) then fight = id end end
-  function on.ENCOUNTER_END(id, _, _, _, won)
-    if type(id) ~= "number" or secret(id) then fight = 0 return end
-    if not secret(won) and (won == 1 or won == true) then
-      local seen
-      for _, k in ipairs(kills) do seen = seen or k == id end
-      if not seen then kills[#kills + 1] = id; keepRun() end
-    end
-    fight = 0
-  end
   f:SetScript("OnEvent", function(_, e, ...) on[e](...) end)
   for e in pairs(on) do pcall(f.RegisterEvent, f, e) end
   local function loop() pcall(tick) C_Timer.After(0.1, loop) end

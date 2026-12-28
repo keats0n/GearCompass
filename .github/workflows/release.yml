@@ -17,7 +17,7 @@ jobs:
         with:
           go-version: "1.24"
           cache: false
-      - run: go vet . && go test .
+      - run: go vet . && GOOS=windows go vet . && go test .
       - name: Build and publish
         env:
           GH_TOKEN: ${{ github.token }}

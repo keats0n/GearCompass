@@ -4,7 +4,7 @@ import sys,json,random,gzip,os,urllib.request,urllib.parse,collections
 from playwright.sync_api import sync_playwright
 HERE=os.path.dirname(os.path.abspath(__file__)); U=sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:47999/'
 NI,NQ=(int(sys.argv[i]) if len(sys.argv)>i else d for i,d in((2,150),(3,150)))
-get=lambda x:json.load(urllib.request.urlopen(U+'api/'+x)); s=get('state'); random.seed(11)
+get=lambda x:json.load(urllib.request.urlopen(U+'api/'+x)); s=get('state'); runs=get('runs')['inst']; random.seed(11)
 rd=lambda n:json.load(gzip.open(f'{HERE}/../data/{n}.json.gz'))
 gear,q,loot,guide,farm=rd('gear'),rd('quests')['quests'],rd('loot')['instances'],rd('guide'),rd('farm')
 items=random.sample(sorted(gear['items']),NI)+random.sample(sorted(farm['items']),min(60,NI))
@@ -18,7 +18,7 @@ for(const e of m.querySelectorAll('*')){
   if(['BUTTON','B','H1','H2','H3','SMALL','P','SPAN'].includes(e.tagName)&&e.scrollWidth>e.clientWidth+2&&!e.closest('.face')&&getComputedStyle(e).overflowX==='hidden')out.push(['cut',e.className+' '+e.textContent.slice(0,50)]);
 }
 const vis=e=>{const r=e.getBoundingClientRect();return r.width>1&&r.height>1&&getComputedStyle(e).visibility!=='hidden'};
-for(const box of m.querySelectorAll('li,.lboss,.from,section.boss,.dcard .txt,.who2,.row1,.lhead,.bar,.llist button,.herotext')){
+for(const box of m.querySelectorAll('li,.lboss,.from,section.boss,.run section,.tally section,.dcard .txt,.who2,.row1,.lhead,.bar,.llist button,.herotext')){
   const k=[...box.children].filter(e=>vis(e)&&!['absolute','fixed'].includes(getComputedStyle(e).position)&&!e.matches('.figure,svg'));
   for(let i=0;i<k.length;i++)for(let j=i+1;j<k.length;j++){const a=k[i].getBoundingClientRect(),b=k[j].getBoundingClientRect(),x=Math.min(a.right,b.right)-Math.max(a.left,b.left),y=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);if(x>3&&y>4)out.push(['overlap',(box.className||box.tagName)+': '+k[j].textContent.slice(0,40)])}}
 if(!m.querySelector('h1'))out.push(['no heading',location.href]);
@@ -31,7 +31,7 @@ with sync_playwright() as p:
         pg.route('**/app.js',lambda r:r.fulfill(body=open(HERE+'/../web/app.js',encoding='utf-8').read().replace('load().then(async',r'window.GC={go,open,openQuest,setF,live(k){liveKey=k;return go("live")},busy:()=>loads};load().then(async'),content_type='text/javascript'))
         pg.goto(U); pg.wait_for_timeout(1000); pg.get_by_role('button',name=lang.upper(),exact=True).click(); pg.wait_for_timeout(500)
         some=lambda l,k:l if (W,lang)==(1440,'de') else l[:k]
-        jobs=[(f'page {v}',f'GC.go("{v}")') for v in('home','settings','bis','character')]+[('lists','GC.go("goals",null,null)')]+[(f'dungeons {k}',f'GC.go("dungeons","{k}")') for k in('@all','@quick','@places')]
+        jobs=[(f'page {v}',f'GC.go("{v}")') for v in('home','settings','bis','character')]+[('lists','GC.go("goals",null,null)')]+[(f'dungeons {k}',f'GC.go("dungeons","{k}")') for k in('@all','@quick','@places','@runs')]+[('runs '+r['key'],'GC.go("dungeons",'+json.dumps('@runs:'+r['key'])+')') for r in runs]
         jobs+=[('dungeon '+i['name'],'GC.go("dungeons",'+json.dumps(i['name'])+')') for i in loot]+[('map '+i['name'],'GC.live('+json.dumps(i['name'])+')') for i in loot]+[('map, boss '+i['name'],'GC.live('+json.dumps(i['name'])+').then(()=>{const l=document.querySelectorAll(".llist button");l[Math.floor(l.length/2)]?.click()})') for i in loot]
         jobs+=[('item '+i,f'GC.open({i})') for i in some(items,25)]+[('quest '+i,f'GC.openQuest({i})') for i in some(quests,40)]
         for name,js in jobs:

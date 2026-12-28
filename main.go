@@ -58,6 +58,8 @@ type App struct {
 	live     Live
 	game     bool                // the game's window is there
 	overs    map[string]*overlay // character -> news from the strip
+	hist     *History
+	places   Places // where bosses really stand
 }
 
 func (a *App) save() {
@@ -94,6 +96,15 @@ func (a *App) reload() {
 		} else {
 			o.lay(c)
 		}
+	}
+	news := false
+	for _, c := range sv.chars {
+		for _, r := range c.Runs {
+			news = a.hist.merge(r) || news
+		}
+	}
+	if news {
+		a.hist.save()
 	}
 	if slices.Contains(sv.addon, version) {
 		a.restart = false
@@ -518,7 +529,11 @@ func (a *App) routes(port string) http.Handler {
 		if c == nil {
 			return a.db.instView(nil, nil, in, q.Get("all") != "")
 		}
-		return a.db.instView(c, chosen(r, c).r, in, q.Get("all") != "")
+		v := a.db.instView(c, chosen(r, c).r, in, q.Get("all") != "")
+		if t := a.hist.tally(a.db, in.Name); t.Runs > 0 {
+			v.Tally = t
+		}
+		return v
 	})
 	view("/api/character", func(r *http.Request) any {
 		c := a.char(r.URL.Query().Get("char"))
@@ -538,7 +553,40 @@ func (a *App) routes(port string) http.Handler {
 	get("/api/live", func(r *http.Request) any {
 		v := a.live.view(time.Now())
 		v["on"], v["game"], v["always"] = a.cfg.Live, a.game, a.cfg.LiveAlways
+		if a.live.name != "" {
+			if r := a.hist.current("", a.live.mapID, time.Now().Unix()); r != nil {
+				v["run"] = a.db.runView(r)
+			}
+		}
 		return v
+	})
+	view("/api/runs", func(r *http.Request) any { // all of them, or those of one dungeon with what they add up to
+		key := r.URL.Query().Get("key")
+		out := struct {
+			Runs  []RunView `json:"runs"`
+			Tally *Tally    `json:"tally,omitempty"`
+			Inst  []RunInst `json:"inst"`
+		}{[]RunView{}, nil, []RunInst{}}
+		n := map[string]int{}
+		for _, x := range a.hist.Runs {
+			if x.Gone {
+				continue
+			}
+			v := a.db.runView(x)
+			if n[v.Name.En]++; n[v.Name.En] == 1 {
+				out.Inst = append(out.Inst, RunInst{Key: v.Name.En, Name: v.Name})
+			}
+			if (key == "" || v.Name.En == key) && len(out.Runs) < 400 {
+				out.Runs = append(out.Runs, v)
+			}
+		}
+		for i := range out.Inst {
+			out.Inst[i].N = n[out.Inst[i].Key]
+		}
+		if key != "" {
+			out.Tally = a.hist.tally(a.db, key)
+		}
+		return out
 	})
 	get("/api/floorplan", func(r *http.Request) any {
 		if p := a.db.floorplan(r.URL.Query().Get("key")); p != nil {
@@ -669,6 +717,7 @@ func (a *App) routes(port string) http.Handler {
 		LiveAlways *bool      `json:"liveAlways"`
 		Auto       *bool      `json:"auto"`
 		Repo       *string    `json:"repo"`
+		Run        string     `json:"run"`
 		Theme      string     `json:"theme"`
 	}
 	post := func(p string, f func(b body) error) {
@@ -872,6 +921,16 @@ func (a *App) routes(port string) http.Handler {
 		a.save()
 		return nil
 	})
+	post("/api/forget", func(b body) error { // takes a run out of the history
+		for _, r := range a.hist.Runs {
+			if r.id() == b.Run {
+				r.Gone = true
+				a.hist.save()
+				return nil
+			}
+		}
+		return fmt.Errorf("gone")
+	})
 	post("/api/install", func(b body) error {
 		if a.cfg.WowDir == "" {
 			return fmt.Errorf("nofolder")
@@ -1005,6 +1064,7 @@ func main() {
 		os.Exit(1)
 	}
 	a := &App{dir: *dir, db: db, cfg: loadConfig(filepath.Join(*dir, "config.json")), clients: map[chan string]bool{}, lastSeen: time.Now()}
+	a.hist, a.places = loadHistory(*dir), loadPlaces(*dir)
 	a.names = loadNames(*dir)
 	db.addNames(a.names.got)
 	if a.cfg.WowDir == "" || !isDir(a.cfg.WowDir) {

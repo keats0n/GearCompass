@@ -321,6 +321,7 @@ func readSaved(files []string, good map[string][]byte) (*saved, error) {
 					Scanned: boolMap(tab(t["scanned"])), Done: idSet(str(t["quests"])), Log: idSet(str(t["log"])), List: map[int]Entry{}, file: f}
 				c.Equip, c.Bag, c.Bank, c.Tree = intMap(tab(t["equip"])), intMap(tab(t["bag"])), intMap(tab(t["bank"])), num(t["tree"])
 				c.HasGear, c.Money = t["equip"] != nil, num(t["money"])
+				c.Runs = runsOf(k, tab(t["runs"]))
 				for i, p := range strings.SplitN(str(t["points"]), ",", 3) {
 					c.Points[i] = atoi(p)
 				}

@@ -111,6 +111,7 @@ type stripStatus struct {
 	Room                      uint32 // roomHash of the name above the minimap
 	Face                      float64
 	Kills                     []int
+	Walk                      int // half yards on foot, starts over at 256
 	Total                     int // how many there are; more than 14 take several frames
 }
 
@@ -127,7 +128,7 @@ func (s *strip) feed(f frame) (changed int) {
 	if f.ch == 0 {
 		u := func(i int) int { return int(d[i])<<8 | int(d[i+1]) }
 		n := stripStatus{Map: u(0), Enc: u(2), In: d[4]&1 != 0, Combat: d[4]&2 != 0, Dead: d[4]&4 != 0, Resting: d[4]&8 != 0,
-			Room: uint32(u(5))<<16 | uint32(u(7)), Face: math.NaN()}
+			Room: uint32(u(5))<<16 | uint32(u(7)), Face: math.NaN(), Walk: int(d[40])}
 		if d[9] != 255 {
 			n.Face = float64(d[9]) / 254 * 2 * math.Pi
 		}
@@ -148,7 +149,7 @@ func (s *strip) feed(f frame) (changed int) {
 		n.Kills, n.Total = k, total
 		old := s.status
 		s.status = n
-		if old.Map != n.Map || old.Enc != n.Enc || old.In != n.In || old.Combat != n.Combat || old.Dead != n.Dead || old.Room != n.Room || len(old.Kills) != len(k) || old.Total != n.Total ||
+		if old.Map != n.Map || old.Enc != n.Enc || old.In != n.In || old.Combat != n.Combat || old.Dead != n.Dead || old.Room != n.Room || len(old.Kills) != len(k) || old.Total != n.Total || old.Walk != n.Walk ||
 			math.Abs(old.Face-n.Face) > .05 || math.IsNaN(old.Face) != math.IsNaN(n.Face) {
 			return 0
 		}

@@ -76,6 +76,10 @@ def floor(fid):
     return o, conv or (lambda u, v: (u, v))
 
 
+# Places that are wrong in the routes, in the coordinates of the world (x north, y west): spawns of classic-db.
+# Found by holding all bosses against classic-db (tools/places.py); the others that differ walk about or run off.
+MOVED = {('Ragefire Chasm', 'Oggleflint'): (-147.548, 38.7127), ('Maraudon', 'Meshlok the Harvester'): (632.101, -92.409)}
+
 inst, odd = {}, []
 for I in loot['instances']:
     key = KEY[I['name']]
@@ -97,6 +101,9 @@ for I in loot['instances']:
         x, y = conv[s['floor']](s['x'], s['y'])
         e = s.get('encounters') or []
         o = {'f': s['floor'], 'x': r4(x), 'y': r4(y), 'k': s['kind'], 'e': e, 'n': s.get('name') or s.get('title') or '', 'de': s.get('nameDE') or s.get('titleDE') or s.get('name') or s.get('title') or ''}
+        if (I['name'], o['n']) in MOVED:
+            (wx, wy), w = MOVED[I['name'], o['n']], next(f['w'] for f in fl if f['id'] == s['floor'])
+            o['x'], o['y'] = r4((w[3] - wy) / (w[3] - w[1])), r4((w[2] - wx) / (w[2] - w[0]))
         if s.get('note'):
             o['t'], o['td'] = s['note'], s.get('noteDE', s['note'])
         for k in ('optional', 'to', 'target'):

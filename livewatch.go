@@ -94,6 +94,11 @@ func (a *App) watchStrip() {
 				a.reload()
 				a.notify("gear")
 			}
+		case 5:
+			if r := parseRun(s.texts[5]); r != nil && a.hist.merge(r) {
+				a.hist.save()
+				a.notify("runs")
+			}
 		case 3:
 			a.live.loot = nil
 			for _, x := range strings.Split(s.texts[3], ",") {
@@ -102,7 +107,7 @@ func (a *App) watchStrip() {
 				}
 			}
 		}
-		if ch == 0 || ch == 3 || quiet || now.Sub(lastSent) > 2*time.Second {
+		if ch == 0 || ch == 3 || ch == 5 || quiet || now.Sub(lastSent) > 2*time.Second {
 			lastSent = now
 			a.notify("live")
 		}
@@ -272,6 +277,23 @@ func (a *App) watchLog() {
 			}
 			a.notify("live")
 		}
+		a.learn()
 		a.mu.Unlock()
+	}
+}
+
+// learn keeps where bosses stood when they were pulled, and corrects the map if it has them elsewhere.
+func (a *App) learn() {
+	moved := false
+	for _, f := range a.live.found {
+		a.places.add(f.inst, f.enc, f.at)
+		moved = a.places.apply(f.inst) || moved
+	}
+	if len(a.live.found) > 0 {
+		a.live.found = nil
+		a.places.save(a.dir)
+	}
+	if moved {
+		a.notify("plan")
 	}
 }

@@ -8,6 +8,7 @@ import (
 )
 
 type Char struct {
+	Runs                      []*Run // latest runs, from the addon
 	Key, Name, Realm, Faction string
 	Class, Race, Level, Side  int
 	Updated, Money            int
