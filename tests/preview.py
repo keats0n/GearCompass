@@ -138,8 +138,10 @@ ns.openDungeon(); shot('choice',W)
 LUA.execute('N0=0; SIM.zone="x"; SIM.map=329; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS()')
 bn=[k for k in G.UIParent.kids.values() if k.kind=='Button' and k.shown]; [shot('banner',b) for b in bn[-1:]]
 ns.openDungeon(); shot('dungeon',W)
-for sp in (1,2): # every dungeon, both specializations
-    ns.specIndex=sp; ns.changed()
+LUA.execute('SIM.sets={{name="Resto",icon=136052,items={[1]=13404,[16]=2244}},{name="enhance",icon=136055,on=true,items=SIM.equip}}; SIM_FIRE("EQUIPMENT_SETS_CHANGED"); SIM_RUNTIMERS()'); ns.openDungeon()
+sb=next(b for b in W.kids.values() if b.kind=='Button' and b.label and 'enhance' in str(b.label.text)); sb.scripts.OnClick(sb); shot('sets',W); sb.scripts.OnClick(sb)
+for lo in list(ns.loadouts().values()): # every dungeon, every set
+    ns.me.lo=lo.key; ns.changed()
     for m in sorted({i.map for i in ns.instances().values()}):
         LUA.execute(f'SIM.zone=nil; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS(); SIM.level=60; SIM.zone="x"; SIM.map={m}; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS()'); ns.openDungeon()
         R.clear(); stack=[W]+bn

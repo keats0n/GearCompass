@@ -1,7 +1,7 @@
 "use strict";
 (()=>{
 let S=null,lang=null,view="home",sel=0,extra=null,home=null,LST=null,farmAt={id:0,area:0},spotOff=new Set(),query="",hits=null,folderErr="",timer=0;
-let insts=null,inst=null,instKey=null,spec=0,chr=null,shownVersion=null,wasHere="",quick=null,bis=null,bisAsk={cls:0,build:"",phase:0};
+let insts=null,inst=null,instKey=null,lo="",gearAt=0,chr=null,shownVersion=null,wasHere="",quick=null,bis=null,bisAsk={cls:0,build:"",phase:0};
 const $=s=>document.querySelector(s);
 const t=(k,v)=>{let s=I18N[lang][k];if(s===undefined)return k;if(v&&typeof s==="string")for(const a in v)s=s.replaceAll("{"+a+"}",v[a]);return s};
 const N=n=>n?(n[lang]||n.en):"";
@@ -134,10 +134,15 @@ function filterBar(kinds,orders,order,setOrder){
 }
 
 let loads=0;
+const loOf=c=>{try{return JSON.parse(localStorage.gcLo||"{}")[c]||""}catch{return""}};
 async function load(){
-  const my=++loads,c=S?S.char:"",n=await api("state?char="+encodeURIComponent(c));
+  const my=++loads,c=S?S.char:"",n=await api("state?char="+encodeURIComponent(c)+"&lo="+encodeURIComponent(lo));
   if(my!==loads)return; // a newer one is on its way
-  S=n;
+  if(n.char!==c){ // another character: back to the gear chosen for it
+    const k=loOf(n.char);
+    if(k!==lo){lo=k;if(n.los.length){S=n;return load()}}
+  }
+  S=n;tips.clear();if(!S.los.some(l=>l.key===lo))lo="";
   if(shownVersion&&shownVersion!==S.version)return location.reload();
   shownVersion=S.version;
   if(!lang){lang=S.lang||(navigator.language.startsWith("de")?"de":"en");if(!S.lang)api("settings",{lang})}
@@ -149,20 +154,19 @@ async function load(){
   await fetchView();
   draw();
 }
-const cq=()=>"char="+encodeURIComponent(S.char);
+const cq=()=>"char="+encodeURIComponent(S.char)+"&lo="+encodeURIComponent(lo);
 let turn=0; // answers to an older click must not replace those to a newer one
 async function fetchView(){
   const my=++turn,late=()=>my!==turn;
   if(view==="home"){const r=real()?await api("home?"+cq()):null;if(late())return;home=r}
   if(view==="dungeons"){
     const l=await api("instances?"+cq());if(late())return;insts=l;
-    if(spec===1&&!insts.specs[1])spec=0;
     if(instKey&&!instKey.startsWith("@")&&!insts.list.some(i=>i.key===instKey))instKey=null;
     if(!instKey)instKey=S.here||"@quick";
-    const q=instKey==="@quick"?await api(`quick?spec=${spec}&${cq()}`):null;if(late())return;quick=q;
-    const i=instKey&&!instKey.startsWith("@")?await api(`instance?key=${encodeURIComponent(instKey)}&spec=${spec}&${cq()}`):null;if(late())return;inst=i;
+    const q=instKey==="@quick"?await api(`quick?${cq()}`):null;if(late())return;quick=q;
+    const i=instKey&&!instKey.startsWith("@")?await api(`instance?key=${encodeURIComponent(instKey)}&${cq()}`):null;if(late())return;inst=i;
   }
-  if(view==="character"){const r=await api("character?"+cq());if(late())return;chr=r}
+  if(view==="character"){const r=await api(`character?slot=${gearAt}&${cq()}`);if(late())return;chr=r}
   if(view==="bis"){const r=await api(`bis?class=${bisAsk.cls||""}&build=${bisAsk.build}&phase=${bisAsk.phase}&${cq()}`);if(late())return;bis=r}
 }
 /* where you came from: every page keeps its place, the back button of the mouse and Alt+Left work too */
@@ -170,7 +174,7 @@ let H=[],at=0;
 const sig=()=>[view,view==="goals"?sel||"L"+LST:"",view==="dungeons"?instKey:""].join("|");
 const opened=()=>[...document.querySelectorAll(".main details")].map(d=>d.open);
 const reopen=o=>{const l=document.querySelectorAll(".main details");if(o.length===l.length)l.forEach((d,k)=>{d.open=o[k]})};
-const snap=()=>({view,sel,LST,instKey,spec,query,bis:{...bisAsk},farm:{...farmAt},top:$(".main")?.scrollTop||0,side:$(".scroll")?.scrollTop||0,open:opened(),
+const snap=()=>({view,sel,LST,instKey,gearAt,query,bis:{...bisAsk},farm:{...farmAt},top:$(".main")?.scrollTop||0,side:$(".scroll")?.scrollTop||0,open:opened(),
   name:view==="goals"&&sel&&extra?extra.name:view==="dungeons"&&instKey&&instKey[0]!=="@"&&inst?inst.name:null});
 function step(s,was){if(sig()===was)return;H[at]=s;H.length=++at;history.pushState({i:at},"")}
 const placeOf=s=>s.name?N(s.name):s.view==="goals"?listName(s.LST):s.view==="dungeons"?t(s.instKey==="@places"?"places":"quick"):t(s.view);
@@ -179,7 +183,7 @@ addEventListener("popstate",async e=>{
   document.querySelectorAll("dialog").forEach(d=>d.close());
   const i=e.state?.i,s=H[i];H[at]=snap();at=i||0;
   if(!s){view="home";sel=0;await fetchView();draw();return}
-  ({view,sel,LST,instKey,spec,query}=s);Object.assign(bisAsk,s.bis);farmAt=s.farm;tipMute=0;
+  ({view,sel,LST,instKey,gearAt,query}=s);Object.assign(bisAsk,s.bis);farmAt=s.farm;tipMute=0;
   if(LST&&!S.lists.includes(LST))LST=null;
   if(query)await find();else hits=null;
   opening++;const id=sel,x=id?await api(`item?id=${id}&${cq()}`):null;if(id===sel)extra=x;
@@ -232,7 +236,7 @@ function top(){
     h("nav.tabs",{"aria-label":"GearCompass"},["home","goals","dungeons","bis","character"].map(v=>h("button",{"aria-current":view===v,onclick(){go(v)}},t(v)))),
     S.update&&!S.updating?h("button.btn.prime",{onclick(){api("update",{})}},t("upd_btn",{v:S.update.version})):null,
     S.updating?h("span.st.note",{role:"status"},t("upd_run")):null,
-    S.chars.length?h("select",{"aria-label":t("character"),onchange(e){S.char=e.target.value;sel=null;load()}},S.chars.map(x=>{const o=h("option",{value:x.key},`${x.name}, ${t("cls")[x.class]||""} ${x.level}`);o.selected=x.key===S.char;return o})):null,
+    S.chars.length?h("select",{"aria-label":t("character"),onchange(e){S.char=e.target.value;sel=0;lo=loOf(S.char);gearAt=0;load()}},S.chars.map(x=>{const o=h("option",{value:x.key},`${x.name}, ${t("cls")[x.class]||""} ${x.level}`);o.selected=x.key===S.char;return o})):null,
     c?h("span.st.note.when",{title:c.realm},stand(c)):null,
     h("div.lang",null,["de","en"].map(l=>h("button",{"aria-pressed":lang===l,title:l==="de"?"Deutsch":"English",async onclick(){lang=l;document.documentElement.lang=l;draw();await api("settings",{lang:l});load()}},l.toUpperCase()))),
     h("button.btn.bare.gear",{"aria-current":view==="settings",title:t("settings"),"aria-label":t("settings"),onclick(){go("settings")}},(()=>{const v=glyph("any");v.firstChild.setAttribute("d",GEAR);return v})()));
@@ -286,8 +290,8 @@ function page(){
   else if(view==="goals")b=!sel?listPage():extra&&extra.id===sel?item(extra):null;
   else if(view==="bis")b=bis&&!bis.error?bisPage():null;
   else if(!real())b=setup();
-  else if(view==="dungeons")b=instKey==="@places"?places():instKey==="@quick"?quickPage():inst&&!inst.error?dungeon():null;
-  else if(view==="character")b=character();
+  else if(view==="dungeons")b=!insts?null:instKey==="@places"?places():instKey==="@quick"?quick&&quickPage():inst&&!inst.error?dungeon():null;
+  else if(view==="character")b=chr&&chr.slots?character():null;
   if(!b)b=hero("snow",h("h1",null,t("loading")));
   return h("div.page",null,n,b);
 }
@@ -533,9 +537,10 @@ function homePage(){
   else out.push(c?h("p.lead",null,t("h_now")):null,h("div.panel",null,h("ul",null,now.map(i=>h("li.loot.lst",{class:"g"+i.q},named(i,h("small",null,way(i))),h("span.st.note",null,S.lists.length?listName(i.list||""):""),plus(i.id,true,N(i.name)))))));
   if(c&&home){
     if(!home.gear)out.push(h("p.notice.gap",null,t("nogear")));
+    if(S.los.length>1)out.push(h("div.forgear",null,h("span",null,t("lo_for")),loSeg()));
     if(home.quick&&home.quick.length)out.push(sec("quick",()=>go("dungeons","@quick"),t("h_more")),h("div.panel",null,h("ul",null,home.quick.map(x=>loot(x,home.unit,null,quickNote(x))))));
     if(home.inst&&home.inst.length)out.push(sec("h_inst",()=>go("dungeons"),t("h_more")),h("div.tiles",null,home.inst.map(i=>h("button",{onclick(){go("dungeons",i.key)}},h("img",{src:`art/${SCENE[i.map]||"keep"}_s.jpg`,alt:""}),h("b",null,N(i.name)),
-      h("span",null,[i.ups[0]?t(i.ups[0]===1?"i_ups1":"i_ups",{n:i.ups[0]}):"",i.goals?t(i.goals===1?"i_goal":"i_goals",{n:i.goals}):""].filter(Boolean).join(", "))))));
+      h("span",null,[i.ups?t(i.ups===1?"i_ups1":"i_ups",{n:i.ups}):"",i.goals?t(i.goals===1?"i_goal":"i_goals",{n:i.goals}):""].filter(Boolean).join(", "))))));
   }
   if(!c)out.push(h("h2.sec",null,t("hello")),h("p.lead",null,t("h_connect")),setupSteps());
   return out;
@@ -569,7 +574,7 @@ function todo(mt){
 
 /* ---------------------------------------------------------------- dungeons and raids */
 function instGroups(){
-  const l=insts.list,has=i=>i.ups[spec]||i.goals,by=(a,b)=>b.ups[spec]-a.ups[spec]||b.min-a.min;
+  const l=insts.list,has=i=>i.ups||i.goals,by=(a,b)=>b.ups-a.ups||b.min-a.min;
   return [["i_raid",l.filter(i=>i.raid&&i.fit!==2)],["i_fit",l.filter(i=>!i.raid&&i.fit===0).sort(by)],["i_low",l.filter(i=>!i.raid&&i.fit===1).sort((a,b)=>b.min-a.min)],["i_high",l.filter(i=>i.fit===2)]]
     .sort((a,b)=>(a[0]==="i_raid"&&!a[1].some(has))-(b[0]==="i_raid"&&!b[1].some(has))).filter(g=>g[1].length).map(([k,l])=>({k,l}));
 }
@@ -577,7 +582,7 @@ function instSide(){
   if(!insts)return null;
   const other=openItems().filter(i=>!i.mat&&!i.ways[0].dungeon).length;
   return [h("button.row.over",{"aria-current":instKey==="@quick",onclick(){go("dungeons","@quick")}},h("span.thumb",null,h("img",{src:"art/camp_s.jpg",alt:""})),h("span.nm",null,t("quick")),h("span"),h("small",null,t("quickS"))),instGroups().map(g=>[h("div.group",null,h("span",null,t(g.k))),g.l.map(i=>h("button.row",{"aria-current":instKey===i.key,onclick(){go("dungeons",i.key)}},
-      h("span.thumb",{class:S.here===i.key?"here":""},h("img",{src:`art/${SCENE[i.map]||"keep"}_s.jpg`,alt:"",loading:"lazy"})),h("span.nm",null,N(i.name)),i.ups[spec]?h("span.count",{title:t("i_ups",{n:i.ups[spec]})},"+"+i.ups[spec]):h("span"),
+      h("span.thumb",{class:S.here===i.key?"here":""},h("img",{src:`art/${SCENE[i.map]||"keep"}_s.jpg`,alt:"",loading:"lazy"})),h("span.nm",null,N(i.name)),i.ups?h("span.count",{title:t("i_ups",{n:i.ups})},"+"+i.ups):h("span"),
       h("small",null,[S.here===i.key?t("i_here"):"",i.min===i.max?t("lv",{x:i.min}):t("lvrange",{a:i.min,b:i.max}),i.goals?t(i.goals===1?"i_goal":"i_goals",{n:i.goals}):""].filter(Boolean).join(", "))))]),
     other?[h("div.group",null,t("i_other")),h("button.row",{"aria-current":instKey==="@places",onclick(){go("dungeons","@places")}},h("span.thumb",null,h("img",{src:"art/snow_s.jpg",alt:""})),h("span.nm",null,t("places")),h("span.count",null,other))]:null];
 }
@@ -586,7 +591,7 @@ function dungeon(){
   const i=inst,c=S.chars.find(x=>x.key===S.char);
   const facts=[i.raid?t("raid",{n:i.size.join("/")}):t("dlevel",{a:i.min,b:i.max}),S.here===i.key?t("i_here"):""].filter(Boolean).join(", ");
   const reqs=i.reqs.filter(r=>r.s!=="ok"),out=[hero(SCENE[i.map]||"keep",[h("h1",null,N(i.name)),h("p.sub",null,facts[0].toUpperCase()+facts.slice(1)),c?h("p.big",null,i.total?t(i.total===1?"i_total1":"i_total",{n:i.total}):c.level<i.min?t("i_later",{n:i.min}):t("i_none")):null],
-    c?specSeg():null)];
+    c?loSeg():null)];
   if(!c)return [out,h("p.lead",null,t("i_nochar"))];
   if(!insts.gear)out.push(h("p.notice",{class:"gap"},t("nogear")));
   if(reqs.length)out.push(h("ol.route",null,reqs.map(r=>req(r,{}))));
@@ -615,14 +620,17 @@ function loot(x,u,from,note){
     h("span.ch",null,x.chance?pc(x.chance):""),
     plus(x.id,S.items.some(s=>s.id===x.id),N(x.name)));
 }
-const specSeg=()=>{const sp=insts.specs;return h("div.seg",{role:"group","aria-label":t("c_spec")},[0,1].map(k=>sp[k]?h("button",{"aria-pressed":spec===k,async onclick(){spec=k;await fetchView();draw()}},N(sp[k].name)):h("button.ghost",{onclick(){go("character")}},t("c_second"))))};
+// for which gear upgrades are shown: worn, or one of the saved sets
+const loName=l=>l.key===""&&S.los.some(x=>x.set)?t("lo_worn"):N(l.name);
+const loSeg=()=>S.los.length<2?h("div.seg",null,h("button",{"aria-pressed":true},loName(S.los[0])),h("button.ghost",{onclick(){go("character")}},t("lo_more"))):S.los.length<4?h("div.seg",{role:"group","aria-label":t("lo_for")},S.los.map(l=>h("button",{"aria-pressed":S.lo===l.key,title:N(l.spn),onclick(){pickLo(l.on?"":l.key)}},loName(l)))):
+  h("label.lopick",null,h("span",null,t("lo_for")),pickList(t("lo_for"),S.los.map(l=>[l.key,loName(l)]),S.lo,k=>pickLo((S.los.find(l=>l.key===k)||{}).on?"":k)));
 const quickNote=x=>h("small",null,h("span.src",null,t("f_"+x.t)),x.t==="quest"?[t("q",{x:N(x.src)}),", ",x.left>1?t("qk_left",{n:x.left}):t("qk_one"),x.log?", "+t("q_log"):"",x.dungeon?", "+N(x.dungeon):x.place?", "+where(x.place):""]
     :x.t==="vendor"?[N(x.src),", ",where(x.place),", ",money(x.price)]:[N(x.src),", ",x.lack?t(x.lack===1?"qk_lack1":"qk_lack",{n:x.lack}):t("matsok")]);
 function quickPage(){
   const o=["fast","gain","ratio"].includes(F.byQ)?F.byQ:"fast",by={fast:(a,b)=>a.effort-b.effort||b.gain.v-a.gain.v,gain:(a,b)=>b.gain.v-a.gain.v,ratio:(a,b)=>b.gain.v/b.effort-a.gain.v/a.effort}[o];
   const l=quick.items.filter(x=>passes(x,x.t)).sort(by);
   const note=quickNote;
-  return [hero("camp",[h("h1",null,t("quick")),h("p.sub",null,t("quickL")),h("p.big",null,t("i_ups",{n:nf(quick.items.length)}))],specSeg()),
+  return [hero("camp",[h("h1",null,t("quick")),h("p.sub",null,t("quickL")),h("p.big",null,t("i_ups",{n:nf(quick.items.length)}))],loSeg()),
     insts.gear?null:h("p.notice",{class:"gap"},t("nogear")),
     filterBar(["quest","vendor","craft"],["fast","gain","ratio"],o,v=>setF({byQ:v})),
     l.length?h("div.panel",null,h("ul",null,l.slice(0,120).map(x=>loot(x,quick.unit,null,note(x))))):h("p.sum",null,t(quick.items.length?"f_none":"qk_none")),
@@ -650,22 +658,44 @@ function bisPage(){
 }
 
 /* ---------------------------------------------------------------- character */
+/* like the character window of the game: slots around the hero, saved sets on the right; a click on a slot shows what is better */
+const SLOTG={1:"head",2:"neck",3:"shoulder",15:"back",5:"chest",4:"chest",19:"back",9:"wrist",10:"hands",6:"waist",7:"legs",8:"feet",11:"finger",12:"finger",13:"trinket",14:"trinket",16:"weapon",17:"weapon",18:"ranged"};
+const slotOf=n=>n===12?11:n===14?13:n; // two rings share one list
+const picIco=(n,g,size)=>{const e=h("span.ico",{class:size||""},glyph(g));if(n)e.append(h("img",{src:"/pic/"+n,alt:"",onload(){this.classList.add("in")},onerror(){this.remove()}}));return e};
+async function pickLo(k){lo=k;gearAt=0;try{localStorage.gcLo=JSON.stringify({...JSON.parse(localStorage.gcLo||"{}"),[S.char]:k})}catch{}
+  const m=$(".main").scrollTop;await load();$(".main").scrollTop=m}
+async function pickSlot(n){gearAt=gearAt===n?0:n;const m=$(".main").scrollTop;await fetchView();draw();$(".main").scrollTop=m}
+function gearSlot(n){
+  const x=chr.slots.find(y=>y.slot===n),k=slotOf(n),plain=n===4||n===19,g=SLOTG[n],name=t("eq")[n];
+  const pic=x.id?(x.pic?picIco(x.pic,g,"q"+x.q):ico(x.id,x.q,g)):h("span.ico.none",null,glyph(g));
+  return h("div.eq",{class:gearAt===k?"at":""},plain?h("span.slotb",{title:name},pic):h("button.slotb",{"aria-pressed":gearAt===k,"aria-label":t("c_ups",{x:name}),...(x.id?hover(x.id):{title:t("c_ups",{x:name})}),onclick(){pickSlot(k)}},pic,x.better?h("i.arrow",{"aria-hidden":"true"}):null),
+    h("div",null,h("span.sl",null,name+(x.il?", "+x.il:"")),x.id?(x.pic?h("span",{class:"q"+x.q},N(x.name)):h("button.linkish",{class:"q"+x.q,...hover(x.id),onclick(){open(x.id)}},N(x.name))):h("span.st.note",null,t("c_empty")),
+      x.better?h("span.up",null,t(x.better.bank?"c_bank":"c_bag")+" ",h("button.linkish",{class:"q"+x.better.q,...hover(x.better.id),onclick(){open(x.better.id)}},N(x.better.name)),` +${nf(x.better.v,1)}`):null));
+}
+function setList(){
+  const sets=S.los.filter(l=>l.set),row=l=>h("button.gset",{"aria-pressed":S.lo===l.key,onclick(){pickLo(l.on?"":l.key)}},l.set?picIco(l.icon,"chest"):crest(S.chars.find(x=>x.key===S.char).class,"xs"),
+    h("span",null,h("b",null,l.set||!sets.length?N(l.name):l.key===""?t("lo_worn"):N(l.name)),h("small",null,[l.key==="2"?t("c_second"):l.set||sets.length?N(l.spn):t("lo_worn"),l.gone?t(l.gone===1?"lo_gone1":"lo_gone",{n:l.gone}):""].filter(Boolean).join(", "))),l.on?h("i.check",{title:t("lo_on"),role:"img","aria-label":t("lo_on")}):null);
+  return h("div.sets",null,h("h2",null,t("lo_sets")),S.los.map(row),sets.length?null:h("p",null,t(chr.asked?"lo_none":"lo_ask")));
+}
 function character(){
-  const c=S.chars.find(x=>x.key===S.char),k=spec===1&&chr.slots[1]?1:0,l=chr.slots[k],sp=chr.specs;
-  const pick=(n,auto)=>h("select",{"aria-label":t(n?"c_second":"c_spec"),async onchange(e){const v=[...(chr.chosen||["",""])];v[n]=e.target.value;await api("settings",{char:S.char,specs:v});await load()}},
-    h("option",{value:""},auto),chr.builds.map(b=>{const o=h("option",{value:b.id},N(b.name));o.selected=(chr.chosen||[])[n]===b.id;return o}));
-  const talents=chr.tree?t("c_auto",{x:N(chr.builds.find(b=>b.tree===chr.tree).name)}):t("c_noauto",{x:N(sp[0].name)});
-  const better=l.filter(x=>x.better),G={1:"head",2:"neck",3:"shoulder",15:"back",5:"chest",9:"wrist",10:"hands",6:"waist",7:"legs",8:"feet",11:"finger",12:"finger",13:"trinket",14:"trinket",16:"weapon",17:"weapon",18:"ranged"};
-  const eq=n=>{const x=l.find(y=>y.slot===n);return h("div.eq",null,x.id?h("button.linkish",{"aria-label":N(x.name),tabindex:-1,...hover(x.id),onclick(){open(x.id)}},ico(x.id,x.q,G[n])):h("span.ico.none",null,glyph(G[n])),
-    h("div",null,h("span.sl",null,t("eq")[n]+(x.il?", iLvl "+x.il:"")),x.id?h("button.linkish",{class:"q"+x.q,...hover(x.id),onclick(){open(x.id)}},N(x.name)):h("span.st.note",null,t("c_empty")),
-      x.better?h("span.up",null,t(x.better.bank?"c_bank":"c_bag")+" ",h("button.linkish",{class:"q"+x.better.q,...hover(x.better.id),onclick(){open(x.better.id)}},N(x.better.name)),` +${nf(x.better.v,1)}`):null))};
-  return [hero(c.faction==="Horde"?"camp":"keep",h("div.who",null,crest(c.class,"m"),h("div",null,h("h1",null,c.name),h("p.sub",null,`${t("cls")[c.class]}, ${t("lv",{x:c.level})}, ${c.realm}`))),
-      sp[1]?h("div.seg",{role:"group","aria-label":t("c_spec")},[0,1].map(n=>h("button",{"aria-pressed":k===n,onclick(){spec=n;draw()}},N(sp[n].name)))):null),
+  const c=S.chars.find(x=>x.key===S.char),l=chr.slots,cur=S.los.find(x=>x.key===S.lo)||S.los[0],sets=S.los.some(x=>x.set);
+  const opts=(auto,now,on,label)=>h("select",{"aria-label":label,async onchange(e){await on(e.target.value);await load()}},h("option",{value:""},auto),chr.builds.map(b=>{const o=h("option",{value:b.id},N(b.name));o.selected=now===b.id;return o}));
+  const two=chr.chosen||["",""],save=(n,v)=>{const x=[...two];x[n]=v;return api("settings",{char:S.char,specs:x})};
+  const talents=chr.tree?t("c_auto",{x:N(chr.main)}):t("c_noauto",{x:N(chr.main)});
+  const rate=cur.set?opts(t("c_noauto",{x:N(cur.guess)}),cur.auto?"":cur.spec,v=>api("settings",{char:S.char,set:N(cur.name),spec:v}),t("c_rate")):cur.key==="2"?opts(t("c_none"),two[1],v=>save(1,v),t("c_rate")):opts(talents,two[0],v=>save(0,v),t("c_rate"));
+  const better=l.filter(x=>x.better),il=l.filter(x=>x.il&&x.slot!==4&&x.slot!==19),avg=il.length?il.reduce((n,x)=>n+x.il,0)/il.length:0;
+  const who=cur.set?N(cur.name):cur.key==="2"?N(cur.name):t("lo_worn");
+  return [hero(c.faction==="Horde"?"camp":"keep",h("div.who",null,crest(c.class,"m"),h("div",null,h("h1",null,c.name),h("p.sub",null,`${t("cls")[c.class]}, ${t("lv",{x:c.level})}, ${c.realm}. ${stand(c)}`)))),
     chr.gear?null:h("p.notice",{class:"gap"},t("nogear")),
-    h("div.panel",null,h("div.doll",null,h("div",null,[1,2,3,15,5,9].map(eq)),
-      h("div.mid",null,h("div.rays",null,crest(c.class,"l")),h("p",null,h("b",null,better.length?t(better.length===1?"c_better1":"c_better",{n:better.length}):t("c_best"))),
-        h("label",null,h("span",null,t("c_main")),pick(0,talents)),h("label",null,h("span",null,t("c_second")),pick(1,t("c_none")))),
-      h("div.r",null,[10,6,7,8,11,12,13,14].map(eq)),h("div.arms",null,[16,17,18].map(eq)))),
+    h("div.gearwin",{class:c.faction==="Horde"?"horde":""},h("div.doll",null,
+      h("div.col",null,[1,2,3,15,5,4,19,9].map(gearSlot)),
+      h("div.mid",null,h("h2",null,who),avg?h("p.avg",null,t("c_avg",{n:nf(avg,0)})):null,h("div.rays",null,crest(c.class,"l")),
+        h("p",null,better.length?t(better.length===1?"c_better1":"c_better",{n:better.length}):t(cur.on?"c_best":"c_bestset")),h("label",null,h("span",null,t("c_rate")),rate),
+        sets?null:h("label",null,h("span",null,t("c_second")),opts(t("c_none"),two[1],v=>save(1,v),t("c_second")))),
+      h("div.col.r",null,[10,6,7,8,11,12,13,14].map(gearSlot)),h("div.arms",null,[16,17,18].map(gearSlot))),setList()),
+    h("p.foot",null,t("c_live")),
+    h("h2.sec.more",null,h("span",null,gearAt?t("c_ups",{x:t("eq1")[gearAt]||t("eq")[gearAt]}):t("c_upsall")),gearAt?h("button.linkish",{onclick(){pickSlot(gearAt)}},t("f_all")):h("button.linkish",{onclick(){go("dungeons")}},t("c_where"))),
+    chr.ups.length?h("div.panel",null,h("ul",null,chr.ups.map(x=>loot(x,chr.unit,null,h("small",null,h("span.src",null,t("t_"+x.way.t)),x.way.t==="trade"?"":line(x.way),x.state==="missing"&&!(x.way.reqs||[]).some(r=>r.k==="recipe"&&r.s==="miss")?[", ",h("span.st.miss",null,t("gs_missing"))]:x.state==="unsure"?[", ",h("span.st.note",null,t("gs_unsure"))]:null))))):h("p.lead",null,t("c_noups")),
     h("h2.sec",null,t("c_prof")),c.skills.length?h("div.profs",null,c.skills.map(p=>meter(p.n,300,`${N(p.name)} ${p.n} / 300`,"skill"))):h("p.lead",null,t("skill_none")),
     h("p.foot",null,t(chr.low?"rate_low":"rate_max")+(chr.bank?"":" "+t("c_nobank")))];
 }

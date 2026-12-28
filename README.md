@@ -17,7 +17,8 @@ Neue Itemdaten holt sie ohne Klick. Fehlende deutsche Namen lädt sie von Wowhea
 
 ## Im Spiel
 
-- `/gc` öffnet das Fenster mit deinen Listen („To Get“) und „Dungeon“. Der Knopf an der Minikarte tut dasselbe.
+- `/gc` öffnet das Fenster mit deinen Listen („To Get“) und „Dungeon“. Der Knopf an der Minikarte tut dasselbe, ein Rechtsklick darauf gleicht sofort ab.
+- Unter „Dungeon“ wählst du, für welches deiner Gearsets die Upgrades gelten. Ohne Auswahl zählt, was du trägst.
 - Beim Betreten eines Dungeons oder Raids zeigt ein Hinweis die besten Upgrades.
 - Strg+Alt+Klick auf ein Item setzt es auf deine Liste.
 - Klick auf ein Item im Fenster: andere Liste wählen, bei Mats auch die Menge.

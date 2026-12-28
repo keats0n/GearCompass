@@ -38,6 +38,7 @@ type App struct {
 	cfg      Config
 	sv       *saved
 	svErr    string
+	good     map[string][]byte // last readable content of each saved file
 	stamp    string
 	clients  map[chan string]bool
 	lastSeen time.Time
@@ -67,28 +68,34 @@ func (a *App) reload() {
 		files = nil
 	}
 	a.stamp = stamp(files)
-	sv, err := readSaved(files)
+	if a.good == nil {
+		a.good = map[string][]byte{}
+	}
+	for f := range a.good { // another folder was chosen, or the game is just replacing the file
+		if a.cfg.WowDir == "" || !strings.HasPrefix(f, filepath.Clean(a.cfg.WowDir)+string(filepath.Separator)) {
+			delete(a.good, f)
+		} else if !slices.Contains(files, f) {
+			files = append(files, f)
+		}
+	}
+	sv, err := readSaved(files, a.good)
 	a.svErr = ""
 	if err != nil {
 		a.svErr = err.Error()
-		if a.sv != nil && len(sv.chars) == 0 {
-			return // the game may be writing right now; the next look gets it
-		}
 	}
 	a.sv = sv
 	if sv.addon == version {
 		a.restart = false
 	}
-	if err == nil && len(sv.chars) > 0 {
-		keep := applyPending(sv, a.cfg.Ops)
-		if len(keep) != len(a.cfg.Ops) {
-			a.cfg.Ops = keep
-			a.save()
-		}
-	} else {
-		applyPending(sv, a.cfg.Ops)
+	if keep := applyPending(sv, a.cfg.Ops, err != nil || len(sv.chars) == 0); len(keep) != len(a.cfg.Ops) {
+		a.cfg.Ops = keep
+		a.save()
 	}
 	a.writeAppData()
+}
+
+func (a *App) loadouts(c *Char) []*Loadout {
+	return a.db.loadouts(c, a.cfg.Specs[c.Key], a.cfg.Sets[c.Key])
 }
 
 func (a *App) writeAppData() {
@@ -96,7 +103,7 @@ func (a *App) writeAppData() {
 		return
 	}
 	dir := addonDir(a.cfg.WowDir)
-	if data := a.db.dataLua(a.sv.chars, func(c *Char) [2]*gBuild { s, _ := a.db.specs(c, a.cfg.Specs[c.Key]); return s }); !bytes.Equal(data, a.lastData) {
+	if data := a.db.dataLua(a.sv.chars, a.loadouts); !bytes.Equal(data, a.lastData) {
 		if writeIfNew(filepath.Join(dir, "Data.lua"), data) == nil {
 			a.lastData = data
 		}
@@ -274,7 +281,21 @@ func send(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func (a *App) state(key string) map[string]any {
+// loView is a loadout as the window shows it.
+type loView struct {
+	Key  string `json:"key"`
+	Name Name   `json:"name"`
+	Set  bool   `json:"set"`
+	Icon int    `json:"icon,omitempty"`
+	On   bool   `json:"on"`
+	Auto bool   `json:"auto"`
+	Gone int    `json:"gone,omitempty"`
+	Spec string `json:"spec"`
+	SpN  Name   `json:"spn"`
+	Gs   *Name  `json:"guess,omitempty"`
+}
+
+func (a *App) state(key, lo string) map[string]any {
 	c := a.char(key)
 	type ch struct {
 		Key     string `json:"key"`
@@ -318,7 +339,22 @@ func (a *App) state(key string) map[string]any {
 			items = append(items, v)
 		}
 	}
-	return map[string]any{"version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
+	los, chosen := []loView{}, ""
+	if c != nil {
+		l := a.loadouts(c)
+		for _, x := range l {
+			v := loView{x.Key, x.label(), x.Name != "", x.Icon, x.On, x.Auto, x.Gone, x.b.ID, nm(x.b.N, x.b.De), nil}
+			if x.guess != nil {
+				n := nm(x.guess.N, x.guess.De)
+				v.Gs = &n
+			}
+			los = append(los, v)
+		}
+		if p := pickLoadout(l, lo); p != nil {
+			chosen = p.Key
+		}
+	}
+	return map[string]any{"los": los, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
 		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
@@ -375,41 +411,46 @@ func (a *App) routes(port string) http.Handler {
 		})
 	}
 	m.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-GearCompass", version) })
-	view("/api/state", func(r *http.Request) any { return a.state(r.URL.Query().Get("char")) })
-	raters := func(c *Char) ([2]*gBuild, [2]*Rater, bool) {
-		b, auto := a.db.specs(c, a.cfg.Specs[c.Key])
-		return b, [2]*Rater{a.db.rater(c, b[0]), a.db.rater(c, b[1])}, auto
+	view("/api/state", func(r *http.Request) any { return a.state(r.URL.Query().Get("char"), r.URL.Query().Get("lo")) })
+	// chosen is the gear and specialization the window looks at; empty if the class is unknown
+	chosen := func(r *http.Request, c *Char) *Loadout {
+		if l := pickLoadout(a.loadouts(c), r.URL.Query().Get("lo")); l != nil {
+			return l
+		}
+		return &Loadout{}
+	}
+	unit := func(l *Loadout) string {
+		if l.r == nil {
+			return ""
+		}
+		return l.r.Unit
 	}
 	view("/api/home", func(r *http.Request) any {
 		c := a.char(r.URL.Query().Get("char"))
 		if c == nil {
 			return map[string]any{}
 		}
-		_, rs, _ := raters(c)
+		lo := chosen(r, c)
 		var here *Name
 		if in := a.db.instance(a.here); a.here != "" && in != nil {
 			here = &dungeonOf(in, -1).Name
 		}
-		q := a.db.quick(c, rs[0])
+		q := a.db.quick(c, lo.r)
 		sort.SliceStable(q, func(i, j int) bool { return q[i].Gain.V/q[i].Effort > q[j].Gain.V/q[j].Effort })
 		if len(q) > 6 {
 			q = q[:6]
 		}
 		var l []InstSum
-		for _, i := range a.db.instList(c, rs) {
-			if i.Fit != 2 && i.Ups[0]+i.Goals > 0 {
+		for _, i := range a.db.instList(c, lo.r) {
+			if i.Fit != 2 && i.Ups+i.Goals > 0 {
 				l = append(l, i)
 			}
 		}
-		sort.SliceStable(l, func(i, j int) bool { return l[i].Ups[0]+5*l[i].Goals > l[j].Ups[0]+5*l[j].Goals })
+		sort.SliceStable(l, func(i, j int) bool { return l[i].Ups+5*l[i].Goals > l[j].Ups+5*l[j].Goals })
 		if len(l) > 6 {
 			l = l[:6]
 		}
-		u := ""
-		if rs[0] != nil {
-			u = rs[0].Unit
-		}
-		return map[string]any{"quick": q, "inst": l, "unit": u, "gear": c.HasGear, "here": here}
+		return map[string]any{"quick": q, "inst": l, "unit": unit(lo), "gear": c.HasGear, "here": here}
 	})
 	view("/api/item", func(r *http.Request) any {
 		q := r.URL.Query()
@@ -449,19 +490,12 @@ func (a *App) routes(port string) http.Handler {
 		}
 		return map[string]any{"hits": out, "total": total}
 	})
-	spec := func(b *gBuild, r *Rater) any {
-		if b == nil {
-			return nil
-		}
-		return map[string]any{"id": b.ID, "name": nm(b.N, b.De), "unit": r.Unit}
-	}
 	get("/api/instances", func(r *http.Request) any {
 		c := a.char(r.URL.Query().Get("char"))
 		if c == nil {
-			return map[string]any{"list": a.db.instList(nil, [2]*Rater{}), "specs": []any{nil, nil}}
+			return map[string]any{"list": a.db.instList(nil, nil)}
 		}
-		b, rs, _ := raters(c)
-		return map[string]any{"list": a.db.instList(c, rs), "specs": []any{spec(b[0], rs[0]), spec(b[1], rs[1])}, "gear": c.HasGear}
+		return map[string]any{"list": a.db.instList(c, chosen(r, c).r), "gear": c.HasGear}
 	})
 	view("/api/instance", func(r *http.Request) any {
 		q := r.URL.Query()
@@ -473,34 +507,26 @@ func (a *App) routes(port string) http.Handler {
 		if c == nil {
 			return a.db.instView(nil, nil, in)
 		}
-		_, rs, _ := raters(c)
-		k := 0
-		if q.Get("spec") == "1" && rs[1] != nil {
-			k = 1
-		}
-		return a.db.instView(c, rs[k], in)
+		return a.db.instView(c, chosen(r, c).r, in)
 	})
 	view("/api/character", func(r *http.Request) any {
 		c := a.char(r.URL.Query().Get("char"))
 		if c == nil || a.db.class(c.Class) == nil {
 			return map[string]any{}
 		}
-		b, rs, auto := raters(c)
+		lo := chosen(r, c)
 		all := []any{}
 		for _, x := range a.db.class(c.Class).Builds {
 			all = append(all, map[string]any{"id": x.ID, "name": nm(x.N, x.De), "tree": x.Tree})
 		}
-		out := map[string]any{"gear": c.HasGear, "auto": auto, "tree": c.Tree, "points": c.Points, "builds": all, "chosen": a.cfg.Specs[c.Key],
-			"specs": []any{spec(b[0], rs[0]), spec(b[1], rs[1])}, "low": c.Level < 60, "bank": len(c.Bank)}
-		slots := []any{a.db.character(rs[0]), nil}
-		if rs[1] != nil {
-			slots[1] = a.db.character(rs[1])
-		}
-		out["slots"] = slots
-		return out
+		slot := atoi(r.URL.Query().Get("slot"))
+		main, _ := a.db.specs(c, [2]string{})
+		return map[string]any{"gear": c.HasGear, "tree": c.Tree, "points": c.Points, "builds": all, "chosen": a.cfg.Specs[c.Key], "main": nm(main[0].N, main[0].De),
+			"low": c.Level < 60, "bank": len(c.Bank), "asked": c.HasSets, "unit": unit(lo), "slots": a.db.character(lo.r, c.Look), "slot": slot, "ups": a.db.slotUps(c, lo.r, slot)}
 	})
 	m.HandleFunc("GET /icon/{id}", a.serveIcon)
 	m.HandleFunc("GET /map/{id}", a.serveMap)
+	m.HandleFunc("GET /pic/{id}", a.servePic)
 	m.HandleFunc("GET /slot/{name}", a.serveSlot)
 	var picking atomic.Bool
 	m.HandleFunc("POST /api/pick", func(w http.ResponseWriter, r *http.Request) { // stays open as long as the dialog, so without the lock
@@ -525,21 +551,12 @@ func (a *App) routes(port string) http.Handler {
 	})
 	m.HandleFunc("GET /api/tip", a.serveTip)
 	view("/api/quick", func(r *http.Request) any {
-		q := r.URL.Query()
-		c := a.char(q.Get("char"))
+		c := a.char(r.URL.Query().Get("char"))
 		if c == nil {
 			return map[string]any{"items": []any{}}
 		}
-		_, rs, _ := raters(c)
-		k := 0
-		if q.Get("spec") == "1" && rs[1] != nil {
-			k = 1
-		}
-		u := ""
-		if rs[k] != nil {
-			u = rs[k].Unit
-		}
-		return map[string]any{"items": a.db.quick(c, rs[k]), "unit": u, "money": c.Money, "scanned": len(c.Scanned) > 0}
+		lo := chosen(r, c)
+		return map[string]any{"items": a.db.quick(c, lo.r), "unit": unit(lo), "money": c.Money, "scanned": len(c.Scanned) > 0}
 	})
 	view("/api/bis", func(r *http.Request) any {
 		q := r.URL.Query()
@@ -573,9 +590,10 @@ func (a *App) routes(port string) http.Handler {
 			c = nil // the list of another class says nothing about this character
 		}
 		var pick *gBuild
+		var lo *Loadout
 		if c != nil {
-			b, rs, _ := raters(c)
-			pick, rt = b[0], rs[0]
+			lo = chosen(r, c)
+			pick, rt = lo.b, lo.r
 		}
 		for _, b := range cl.Builds {
 			if b.ID == build || pick == nil {
@@ -585,8 +603,8 @@ func (a *App) routes(port string) http.Handler {
 				}
 			}
 		}
-		if c != nil {
-			rt = a.db.rater(c, pick)
+		if c != nil && pick != lo.b { // another specialization than that of the gear
+			rt = a.db.rater(lo.r.c, pick)
 		}
 		slots, n := a.db.bis(c, rt, class, pick.ID, phase)
 		u := ""
@@ -607,6 +625,8 @@ func (a *App) routes(port string) http.Handler {
 		Lang   string  `json:"lang"`
 
 		Specs *[2]string `json:"specs"`
+		Set   string     `json:"set"`  // a saved gear set ...
+		Spec  *string    `json:"spec"` // ... and the specialization it is for
 		Log   *bool      `json:"log"`
 		Repo  *string    `json:"repo"`
 		Theme string     `json:"theme"`
@@ -761,6 +781,19 @@ func (a *App) routes(port string) http.Handler {
 				a.cfg.Specs = map[string][2]string{}
 			}
 			a.cfg.Specs[b.Char] = *b.Specs
+			a.writeAppData()
+		}
+		if c := a.sv.chars[b.Char]; b.Set != "" && b.Spec != nil && c != nil {
+			if a.cfg.Sets == nil {
+				a.cfg.Sets = map[string]map[string]string{}
+			}
+			if a.cfg.Sets[b.Char] == nil {
+				a.cfg.Sets[b.Char] = map[string]string{}
+			}
+			a.cfg.Sets[b.Char][b.Set] = *b.Spec
+			if *b.Spec == "" {
+				delete(a.cfg.Sets[b.Char], b.Set)
+			}
 			a.writeAppData()
 		}
 		if b.Theme == "stone" || b.Theme == "folio" {

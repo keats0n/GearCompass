@@ -35,7 +35,7 @@ local function widget(kind, parent)
   function m:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
   function m:AddMessage(t) log[#log + 1] = t end
   function m:AddLine(t) assert(type(t) == "string"); log[#log + 1] = "TIP " .. t end
-  for _, n in ipairs({ "SetFontObject","SetTextColor","SetShadowColor","SetShadowOffset","CopyFontObject","SetVertexColor","SetAlpha","EnableMouseWheel","SetSize","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetWidth","SetHeight","SetFrameLevel","SetTexCoord","SetHighlightTexture","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled","SetNumeric" }) do if not m[n] then m[n] = function(self, ...) self.set[n] = { ... }; if n == "SetText" then return end end end end
+  for _, n in ipairs({ "SetFontObject","SetTextColor","SetShadowColor","SetShadowOffset","CopyFontObject","SetVertexColor","SetAlpha","EnableMouseWheel","SetSize","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetWidth","SetHeight","SetFrameLevel","SetTexCoord","SetHighlightTexture","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled","SetNumeric","RegisterForClicks" }) do if not m[n] then m[n] = function(self, ...) self.set[n] = { ... }; if n == "SetText" then return end end end end
   return setmetatable(w, { __index = function(_, k) local f = m[k]; if not f and k:match("^%u") then error("widget method missing: " .. k) end; return f end })
 end
 SIM_EVENTS, SIM_TIMERS, SIM_HOOKS = {}, {}, {}
@@ -80,6 +80,10 @@ C_QuestLog = { GetAllCompletedQuestIDs = function() return SIM.done end, IsQuest
   GetInfo = function(i) if i == 1 then return { isHeader = true } end; return { questID = SIM.log[i - 1] } end }
 C_SkillInfo = { GetSkillLineInfoByID = function(id) local r = SIM.skills[id]; return r and { skillID = id, rank = r, maxRank = 300 } end }
 C_Reputation = { GetFactionDataByID = function(id) local r = SIM.rep[id]; return r and { factionID = id, currentStanding = r } end }
+C_EquipmentSet = { GetEquipmentSetIDs = function() local l = {}; for i in ipairs(SIM.sets or {}) do l[i] = (i - 1) * 2 end return l end,
+  GetEquipmentSetInfo = function(id) local s = SIM.sets[id / 2 + 1]; return s.name, s.icon, id, s.on or false, 16, 0, 0, 0, 0 end,
+  GetItemIDs = function(id) return SIM.sets[id / 2 + 1].items end, GetIgnoredSlots = function(id) return SIM.sets[id / 2 + 1].skip or {} end,
+  GetEquipmentSetAssignedSpec = function(id) return SIM.sets[id / 2 + 1].spec end }
 C_SpellBook = { IsSpellKnown = function() return false end }
 C_Container = { GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end,
   GetContainerItemID = function(_, s) return SIM.bag[s] and SIM.bag[s][1] end, GetContainerItemInfo = function(_, s) return { stackCount = SIM.bag[s][2], hyperlink = "|Hitem:" .. SIM.bag[s][1] .. ":::::::::::|h" } end }

@@ -12,7 +12,7 @@ local T = {
     here = "On your list and found here: %d", noapp = "The PC app has not sent details yet. Click “%s”.",
     amount = "Amount", onlist = "List", editTip = "Click: change list or amount", addTip = "Click: put on your list", moved = "%s is now on “%s”.", combat = "Not possible in combat.",
     help = "/gc – open list   /gc add <item>   /gc sync   /gc lang de|en",
-    minimap = "Click: open or close GearCompass",
+    minimap = "Click: open or close GearCompass", minisync = "Right-click: sync with app", worn = "Worn gear", newset = "sync first", set = "Set: %s", geared = "Your gear differs from what the app knows. Click “%s”.",
     goals = "To Get", all = "All lists", newlist = "New list, then Enter", dungeon = "Dungeon", upgrades = "%d upgrades in %s", oneIn = "1 upgrade in %s", showall = "Click to see all of them",
     noups = "No upgrade for you here.", needsync = "Sync with the app once, then your upgrades show up here.",
     again = "The app has your character now. Sync once more, then your upgrades show up here. Still nothing? Then the PC app is not running.",
@@ -35,7 +35,7 @@ local T = {
     here = "Von deiner Liste gibt es hier: %d", noapp = "Die PC-App hat noch keine Details geschickt. Klicke auf „%s“.",
     amount = "Menge", onlist = "Liste", editTip = "Klick: Liste oder Menge ändern", addTip = "Klick: auf deine Liste setzen", moved = "%s steht jetzt auf „%s“.", combat = "Im Kampf nicht möglich.",
     help = "/gc – Liste öffnen   /gc add <Item>   /gc sync   /gc lang de|en",
-    minimap = "Klick: GearCompass öffnen oder schließen",
+    minimap = "Klick: GearCompass öffnen oder schließen", minisync = "Rechtsklick: mit App abgleichen", worn = "Angelegt", newset = "erst abgleichen", set = "Set: %s", geared = "Deine Ausrüstung ist anders als in der App. Klicke auf „%s“.",
     goals = "To Get", all = "Alle Listen", newlist = "Neue Liste, dann Enter", dungeon = "Dungeon", upgrades = "%d Upgrades in %s", oneIn = "1 Upgrade in %s", showall = "Klick: alle anzeigen",
     noups = "Hier gibt es kein Upgrade für dich.", needsync = "Gleiche einmal mit der App ab, dann erscheinen hier deine Upgrades.",
     again = "Die App kennt deinen Charakter jetzt. Gleiche noch einmal ab, dann erscheinen hier deine Upgrades. Passiert nichts, läuft die PC-App nicht.",
@@ -298,6 +298,50 @@ local function scanTalents(me)
   me.tree, me.points = best, table.concat(p, ",")
 end
 
+-- sets saved in the character window; slots a set leaves alone are marked
+local function scanSets(me)
+  local ids = C_EquipmentSet and try(C_EquipmentSet.GetEquipmentSetIDs)
+  if type(ids) ~= "table" then return end
+  local out = {}
+  for _, id in ipairs(ids) do
+    local name, icon, _, on = try(C_EquipmentSet.GetEquipmentSetInfo, id)
+    local items, skip = try(C_EquipmentSet.GetItemIDs, id), try(C_EquipmentSet.GetIgnoredSlots, id)
+    if type(name) == "string" and not secret(name) and type(items) == "table" and not secret(items) then
+      local e = { n = name, i = tonumber(icon), on = on and true or nil, spec = try(C_EquipmentSet.GetEquipmentSetAssignedSpec, id), it = {}, skip = {} }
+      for s = 1, 19 do
+        local x = items[s]
+        if type(x) == "number" and not secret(x) and x > 1 then e.it[s] = x end
+        if type(skip) == "table" and skip[s] then e.skip[s] = true end
+      end
+      out[#out + 1] = e
+    end
+  end
+  me.sets = out
+end
+
+-- shirt and tabard: the app has no data about them, so it gets name and picture from here
+local function scanLook(me)
+  me.look = {}
+  for _, s in ipairs({ 4, 19 }) do
+    local id = me.equip[s]
+    local name, _, q = id and try(C_Item.GetItemInfo, id)
+    if name then me.look[s] = { n = name, q = q, i = try(C_Item.GetItemIconByID, id) } end
+  end
+end
+
+-- worn gear and saved sets as one line, to notice that something has changed since the app last heard of it
+local function gearLine(me)
+  if not me.equip then return nil end
+  local t = {}
+  for s = 1, 18 do t[#t + 1] = me.equip[s] or 0 end
+  for _, e in ipairs(me.sets or {}) do
+    t[#t + 1] = e.n
+    for s = 1, 18 do t[#t + 1] = e.skip[s] and "x" or e.it[s] or 0 end
+  end
+  return table.concat(t, ",")
+end
+function ns.gearChanged() return ns.sent ~= nil and ns.me ~= nil and gearLine(ns.me) ~= ns.sent end
+
 function ns.snapshot(deepBank)
   local me = ns.me
   if not me then return end
@@ -351,6 +395,8 @@ function ns.snapshot(deepBank)
   me.pvp = type(rank) == "number" and rank or 0
   scanTalents(me)
   scanBags(me, deepBank)
+  scanSets(me)
+  scanLook(me)
   if ns.changed then ns.changed() end
 end
 
@@ -476,6 +522,7 @@ function on.PLAYER_LOGIN()
   GearCompassDB.chars[key] = me
   me.name, me.realm, me.list = name, realm, me.list or {}
   ns.me = me
+  ns.sent = gearLine(me) -- this is what was saved, and so what the app has read
   if ns.setupUI then ns.setupUI() end
   later()
 end
@@ -487,7 +534,8 @@ function on.BANKFRAME_OPENED()
   C_Timer.After(1, function() if not InCombatLockdown() then ns.snapshot(true) end end)
 end
 for _, e in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "UPDATE_FACTION",
-                     "SKILL_LINES_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED" }) do on[e] = later end
+                     "SKILL_LINES_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED",
+                     "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED" }) do on[e] = later end
 f:SetScript("OnEvent", function(_, e, ...) on[e](...) end)
 for e in pairs(on) do pcall(f.RegisterEvent, f, e) end
 

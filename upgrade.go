@@ -442,7 +442,7 @@ type InstView struct {
 type InstSum struct {
 	Dungeon
 	Key   string `json:"key"`
-	Ups   [2]int `json:"ups"`
+	Ups   int    `json:"ups"`
 	Goals int    `json:"goals"`
 	Fit   int    `json:"fit"` // 0 fits the level, 1 too low, 2 too high
 }
@@ -577,7 +577,7 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst) *InstView {
 	return v
 }
 
-func (d *DB) instList(c *Char, rs [2]*Rater) []InstSum {
+func (d *DB) instList(c *Char, r *Rater) []InstSum {
 	out := []InstSum{}
 	for _, in := range d.l.Instances {
 		s := InstSum{Dungeon: *dungeonOf(in, -1), Key: in.Name}
@@ -600,10 +600,8 @@ func (d *DB) instList(c *Char, rs [2]*Rater) []InstSum {
 			}
 		}
 		for id := range ids {
-			for k, r := range rs {
-				if g, ok := r.gain(id); ok && g.Beaten == 0 {
-					s.Ups[k]++
-				}
+			if g, ok := r.gain(id); ok && g.Beaten == 0 {
+				s.Ups++
 			}
 			if c != nil && !c.has(id) {
 				if _, on := c.List[id]; on {
@@ -624,6 +622,7 @@ type SlotView struct {
 	Q      int     `json:"q"`
 	IL     int     `json:"il"`
 	V      float64 `json:"v"`
+	Pic    int     `json:"pic,omitempty"`
 	Better *struct {
 		ID   int     `json:"id"`
 		Name Name    `json:"name"`
@@ -633,8 +632,11 @@ type SlotView struct {
 	} `json:"better,omitempty"`
 }
 
-func (d *DB) character(r *Rater) []SlotView {
+func (d *DB) character(r *Rater, look map[int]gMat) []SlotView {
 	out := []SlotView{}
+	if r == nil {
+		return out
+	}
 	better := map[int]int{} // slot -> item
 	val := map[int]float64{}
 	for _, sl := range [][]int{{1}, {2}, {3}, {15}, {5}, {9}, {10}, {6}, {7}, {8}, {11, 12}, {13, 14}, {18}} {
@@ -669,7 +671,7 @@ func (d *DB) character(r *Rater) []SlotView {
 		}
 	}
 	round := func(f float64) float64 { return math.Floor(f/r.per*10+0.5001) / 10 }
-	for _, s := range []int{1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18} {
+	for _, s := range []int{1, 2, 3, 15, 5, 4, 19, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18} {
 		v := SlotView{Slot: s, ID: r.c.Equip[s], V: round(r.slot[s])}
 		if s == 17 && v.ID != 0 {
 			v.V = round(r.val(v.ID).off)
@@ -681,6 +683,9 @@ func (d *DB) character(r *Rater) []SlotView {
 				v.Q, v.IL = g.Q, g.IL
 			} else {
 				v.Q = 1
+				if x, ok := look[s]; ok && r.c.Equip[s] == v.ID && x.N != "" { // the game told its name
+					v.Name, v.Q, v.Pic = &Name{x.N, x.N}, x.Q, x.Ic
+				}
 			}
 		}
 		if id := better[s]; id != 0 {
@@ -759,7 +764,7 @@ func (d *DB) indexLua() []byte {
 }
 
 // dataLua: loot of every instance, and what each item is worth for the specializations of the synced characters.
-func (d *DB) dataLua(chars map[string]*Char, specs func(*Char) [2]*gBuild) []byte {
+func (d *DB) dataLua(chars map[string]*Char, loadouts func(*Char) []*Loadout) []byte {
 	var b bytes.Buffer
 	q := luaQuote
 	b.WriteString("-- Written by the GearCompass app. Do not edit.\nGearCompass_Data = {\ninst = {\n")
@@ -805,11 +810,18 @@ func (d *DB) dataLua(chars map[string]*Char, specs func(*Char) [2]*gBuild) []byt
 			continue
 		}
 		fmt.Fprintf(&b, "[%s] = { top = %t,\n", q(k), c.Level >= 60)
-		for _, bd := range specs(c) {
-			if bd == nil {
+		// loadouts of the same specialization share their numbers, unless the kind of weapon makes a difference
+		known, at := map[string]int{}, ""
+		for _, l := range loadouts(c) {
+			bd, r := l.b, l.r
+			same := fmt.Sprint(bd.ID, r.inUse)
+			if known[same] == 0 {
+				known[same] = len(known) + 1
+			} else {
+				at += fmt.Sprintf(" [%s] = %d,", q(l.Key), known[same])
 				continue
 			}
-			r := d.rater(c, bd)
+			at += fmt.Sprintf(" [%s] = %d,", q(l.Key), known[same])
 			fmt.Fprintf(&b, "{ id = %s, en = %s, de = %s, unit = %s, per = %g, hands = {", q(bd.ID), q(bd.N), q(bd.De), q(r.Unit), r.per)
 			for _, h := range bd.Hands {
 				fmt.Fprintf(&b, " [%s] = true,", q(h))
@@ -828,7 +840,7 @@ func (d *DB) dataLua(chars map[string]*Char, specs func(*Char) [2]*gBuild) []byt
 			}
 			b.WriteString("\" },\n")
 		}
-		b.WriteString("},\n")
+		fmt.Fprintf(&b, "at = {%s } },\n", at)
 	}
 	b.WriteString("} }\n")
 	return b.Bytes()

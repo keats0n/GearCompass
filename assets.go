@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -65,6 +67,26 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	n := a.db.iconName(id)
 	a.mu.Unlock()
+	a.sendIcon(w, r, n)
+}
+
+// every picture of the game by its number, for what the item data does not know: saved gear sets, shirts, tabards
+//
+//go:embed data/icons.json.gz
+var iconFile []byte
+var iconNames = sync.OnceValue(func() map[string]string {
+	m := map[string]string{}
+	if b, err := gunzip(iconFile); err == nil {
+		json.Unmarshal(b, &m)
+	}
+	return m
+})
+
+func (a *App) servePic(w http.ResponseWriter, r *http.Request) {
+	a.sendIcon(w, r, iconNames()[strconv.Itoa(atoi(r.PathValue("id")))])
+}
+
+func (a *App) sendIcon(w http.ResponseWriter, r *http.Request, n string) {
 	if n == "" || !iconRe.MatchString(n) || a.noNet() {
 		http.NotFound(w, r)
 		return
@@ -119,12 +141,11 @@ func (a *App) serveTip(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"name": v.Name, "q": v.Q, "il": v.IL, "rl": v.RL, "slot": v.Slot, "class": v.Class, "sub": v.Sub, "bind": v.Bind,
 		"armor": v.Armor, "dmg": v.Dmg, "stats": v.Stats, "fx": v.Fx, "set": v.Set}
 	if c := a.char(q.Get("char")); c != nil {
-		b, _ := a.db.specs(c, a.cfg.Specs[c.Key])
 		var gs []any
-		for _, x := range b {
-			if rt := a.db.rater(c, x); rt != nil && x != nil {
-				if g, ok := rt.gain(id); ok {
-					m := map[string]any{"spec": nm(x.N, x.De), "unit": rt.Unit, "v": g.V}
+		for _, x := range a.loadouts(c) {
+			if len(gs) < 4 {
+				if g, ok := x.r.gain(id); ok {
+					m := map[string]any{"spec": x.label(), "unit": x.r.Unit, "v": g.V}
 					if g.Beaten != 0 {
 						m["beaten"] = a.db.itemName(g.Beaten)
 					}

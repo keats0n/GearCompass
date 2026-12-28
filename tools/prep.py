@@ -265,3 +265,11 @@ if os.path.isdir(FDB):
             if b.startswith('interface/icons/') and int(a) in ids: farm['icons'][a]=b[16:-4]
     dump('farm',farm)
     print('farm',{k:len(v) for k,v in farm.items()})
+
+# ---- every picture of the game by its number, for gear sets, shirts and tabards; numbers never change, so this one is only built in
+if os.path.exists(lf):
+    ic={}
+    for l in open(lf,encoding='utf-8'):
+        a,_,b=l.strip().lower().partition(';')
+        if b.startswith('interface/icons/') and b.endswith('.blp') and re.fullmatch(r"[a-z0-9_ .'()-]+",b[16:-4]): ic[a]=b[16:-4]
+    dump('icons',ic)

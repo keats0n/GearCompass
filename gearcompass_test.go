@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,107 @@ func TestHonest(t *testing.T) {
 	}
 }
 
+// The game writes its file in place: whatever part of it the app catches, neither the list nor a change may get lost.
+func TestHalfWritten(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wow := filepath.Join(t.TempDir(), "_forever_")
+	file := func(acc string) string {
+		return filepath.Join(wow, "WTF", "Account", acc, "SavedVariables", "GearCompass.lua")
+	}
+	text := func(name string, op int) string {
+		return "\nGearCompassDB = {\n[\"lastOp\"] = " + strconv.Itoa(op) + ",\n[\"chars\"] = {\n[\"" + name + "-X\"] = {\n[\"name\"] = \"" + name + "\",\n[\"class\"] = 7,\n[\"level\"] = 60,\n[\"updated\"] = 5,\n[\"list\"] = {\n[13404] = {\n[\"t\"] = 1,\n},\n},\n},\n},\n}\n"
+	}
+	put := func(f, s string) {
+		os.MkdirAll(filepath.Dir(f), 0o755)
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &App{dir: t.TempDir(), db: d, cfg: Config{WowDir: wow, Ops: []Op{{ID: 7, Char: "A-X", Op: "add", Item: 943}, {ID: 8, Char: "B-X", Op: "add", Item: 943}}}}
+	check := func(what string, ops int) {
+		t.Helper()
+		a.reload()
+		for _, k := range []string{"A-X", "B-X"} {
+			c := a.sv.chars[k]
+			if c == nil {
+				t.Fatalf("%s: %s is gone", what, k)
+			}
+			if _, ok := c.List[13404]; !ok || len(c.List) != 2 {
+				t.Fatalf("%s: list of %s is %v", what, k, c.List)
+			}
+		}
+		if len(a.cfg.Ops) != ops {
+			t.Fatalf("%s: %d changes, not %d", what, len(a.cfg.Ops), ops)
+		}
+	}
+	A, B := text("A", 0), text("B", 0)
+	put(file("1"), A)
+	put(file("2"), B)
+	check("both files", 2)
+	for n := range len(B) {
+		put(file("2"), B[:n])
+		check("part of "+strconv.Itoa(n), 2)
+	}
+	os.Remove(file("2"))
+	check("file is being replaced", 2)
+	if a.svErr != "" {
+		t.Error("a file that is gone for a moment is no error: ", a.svErr)
+	}
+	os.Remove(file("1"))
+	check("both are being replaced", 2)
+	put(file("1"), strings.Replace(text("A", 7), "[13404] = {\n[\"t\"] = 1,\n},", "[13404] = {\n[\"t\"] = 1,\n},\n[943] = {\n[\"t\"] = 2,\n},", 1))
+	put(file("2"), "")
+	check("one is done, one still empty", 1)
+	if a.svErr == "" {
+		t.Error("an empty file must be reported")
+	}
+	// started while one file is empty: nothing known about B, but its change stays
+	b := &App{dir: t.TempDir(), db: d, cfg: Config{WowDir: wow, Ops: a.cfg.Ops}}
+	if b.reload(); len(b.cfg.Ops) != 1 || b.sv.chars["A-X"] == nil {
+		t.Error("start with an empty file", b.cfg.Ops)
+	}
+	// another folder: nothing of the old one is left
+	if a.cfg.WowDir = t.TempDir(); true {
+		if a.reload(); len(a.sv.chars) != 0 || len(a.good) != 0 {
+			t.Error("another folder still shows the old characters")
+		}
+	}
+}
+
+// The name of a saved set usually says what it is for.
+func TestSets(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		class int
+		name  string
+		spec  int
+		want  string
+	}{{7, "Resto", 0, "restoration"}, {7, "enhance", 0, "enhancement"}, {7, "HEAL raid", 0, "restoration"}, {7, "ele", 0, "elemental"}, {7, "Verstärker", 0, "enhancement"},
+		{7, "Set 1", 0, "enhancement"}, {7, "Set 1", 3, "restoration"}, {7, "Feuerresi", 0, "enhancement"}, {7, "Elend", 0, "enhancement"}, {7, "Elementar", 0, "elemental"}, {2, "Retri PvP", 0, "retribution"}, {1, "Tank", 0, "protection"}, {1, "Furor", 0, "fury"},
+		{11, "Bär", 0, "feral-bear"}, {11, "Katze", 0, "feral-cat"}, {11, "Eule", 0, "balance"}, {5, "Schatten", 0, "shadow"}, {5, "heal", 0, "holy"}, {3, "MM", 0, "marksmanship"}, {3, "Hammer", 0, "beast-mastery"}, {2, "Heilig", 0, "holy"}, {8, "Frostfeuer", 0, "frost"}, {4, "", 0, "combat"}} {
+		c := &Char{Class: x.class, Level: 60}
+		b, _ := d.specs(c, [2]string{})
+		if got, _ := setBuild(d.class(x.class), &GearSet{Name: x.name, Spec: x.spec}, "", b[0]); got.ID != x.want {
+			t.Errorf("%d %q: %s, not %s", x.class, x.name, got.ID, x.want)
+		}
+	}
+	// two of the same ring, one of them in the set; a slot left alone; a piece from the bank; one that is gone
+	c := &Char{Class: 7, Level: 60, Equip: map[int]int{1: 13404, 8: 12555, 11: 13098}, Bag: map[int]int{13098: 1}, Bank: map[int]int{943: 1}}
+	v, gone := c.wearing(&GearSet{Items: map[int]int{11: 13098, 12: 13098, 16: 943, 5: 8126}, Skip: map[int]bool{8: true}})
+	if v.Equip[8] != 12555 || v.Equip[12] != 13098 || v.Equip[16] != 943 || v.Bag[13404] != 1 || v.Bag[13098] != 0 || len(v.Bank) != 0 || len(gone) != 1 || gone[0] != 5 {
+		t.Error(v.Equip, v.Bag, v.Bank, gone)
+	}
+	if c.Equip[1] != 13404 || c.Bag[13098] != 1 || c.Bank[943] != 1 {
+		t.Error("the character itself must stay as it is")
+	}
+}
+
 func TestVersions(t *testing.T) {
 	b, err := os.ReadFile("addon/GearCompass/GearCompass.toc")
 	if err != nil || !strings.Contains(string(b), "## Version: "+version+"\n") {
@@ -125,7 +227,7 @@ func TestRating(t *testing.T) {
 				if n < 3 {
 					t.Errorf("class %d %s level %d: only %d upgrades", id, b.ID, lvl, n)
 				}
-				if len(d.character(r)) != 17 {
+				if len(d.character(r, nil)) != 19 {
 					t.Error("slots")
 				}
 			}

@@ -88,7 +88,14 @@ L2.execute('SIM.zone="BWL"; SIM.map=3052; SIM_FIRE("ZONE_CHANGED_NEW_AREA"); SIM
 print('     '+'\n     '.join(list(L2.eval('SIM_LOG').values())[-6:]))
 save(L2); s=wait(lambda s:s['pending']==0); ok(s['pending']==0 and len(s['items'])==22,'pending changes are cleared, nothing is lost')
 L3,_=client(open(sv).read()); ok(L3.eval('GearCompassDB.lastOp')>1e12 and len(get('state')['items'])==22,'changes are not applied twice')
-open(sv,'w').write(x[:300]); time.sleep(1.6); s=get('state'); ok(len(s['items'])==22 and s['svErr'],'a half-written file does not lose the list')
+cur=open(sv,encoding='utf-8').read(); open(sv,'w').write(x[:300]); time.sleep(1.6); s=get('state'); ok(len(s['items'])==22 and s['svErr'],'a half-written file does not lose the list')
+seen=set()
+for i in range(8): # the game empties the file, then fills it
+    for part in ('',cur[:400*i+1],cur):
+        open(sv,'w',encoding='utf-8').write(part)
+        for _ in range(5): seen.add(len(get('state')['items'])); time.sleep(.05)
+    os.remove(sv); time.sleep(.25); seen.add(len(get('state')['items']))
+ok(seen=={22},f'and neither does an empty or missing one, at no moment: {seen}'); s=wait(lambda s:not s['svErr'])
 save(L2); time.sleep(1.3)
 for l in open(f'{ad}/AppData.lua',encoding='utf-8'):
     if 'de =' in l: print('    ',l.strip()[:230])
@@ -139,27 +146,47 @@ Lm,_=client(open(sv).read()); save(Lm); s=wait(lambda s:s['pending']==0)
 # ---- upgrades: the addon and the app work them out separately and must agree
 key_q=urllib.parse.quote(key)
 save(L2); time.sleep(1.4)
-ch=get('character?char='+key_q); ok(not get('state')['restart'],'restart hint goes away once the new addon has reported');ok(ch['gear'] and ch['specs'][0]['id']=='enhancement','app has gear and a specialization')
-print('     better owned:',[(x['slot'],x['better']['name']['en'],x['better']['bank'],x['better']['v']) for x in ch['slots'][0] if x.get('better')])
+ch=get('character?char='+key_q); ok(not get('state')['restart'],'restart hint goes away once the new addon has reported');s=get('state'); ok(ch['gear'] and [(l['key'],l['spec'],l['on']) for l in s['los']]==[('','enhancement',True)] and s['lo']=='','app has gear and a specialization')
+print('     better owned:',[(x['slot'],x['better']['name']['en'],x['better']['bank'],x['better']['v']) for x in ch['slots'] if x.get('better')])
 ok(post('settings',{'char':key,'specs':['','restoration']}).get('ok'),'second specialization')
-time.sleep(.3); L4,ns4=client(open(sv).read())
+time.sleep(.3); L4,ns4=client(open(sv).read()); ok([l['key'] for l in get('state')['los']]==['','2'],'both can be chosen')
 names=[i['key'] for i in get('instances?char='+key_q)['list']]; ok(len(names)==38,'38 instances')
-num=0; bad=[]
-for sp in (0,1):
-    ns4.specIndex=sp+1; ns4.changed()
-    for i in get('instances?char='+key_q)['list']:
-        v=get(f"instance?key={urllib.parse.quote(i['key'])}&spec={sp}&char={key_q}")
-        go={}
-        for it in [x for b in v['bosses'] for x in b['items']]+[x for q in v['quests'] for x in q['items']]:
-            g=it.get('gain'); go[it['id']]=(g['v'],g.get('over',0),g.get('beaten',0)) if g else None
-        inst=[x for x in ns4.instances().values() if x.en==i['key']]
-        rows,total,top=ns4.lootRows(L4.table(*inst))
-        lua={r.id:((r.gain,r.over or 0,r.beaten or 0) if r.gain else None) for r in rows.values() if not r.head}
-        num+=len(go)
-        if go!=lua or total!=v['total'] or i['ups'][sp]!=v['total']: bad.append((sp,i['key'],total,v['total'],i['ups'][sp],[(k,go.get(k),lua.get(k)) for k in set(go)|set(lua) if go.get(k)!=lua.get(k)][:4]))
-print('     compared',num,'items'); 
-for b in bad[:6]: print('     DIFF',b)
-ok(not bad and num>150,'app and addon agree on every item')
+def agree(L,ns,what):
+    num=0; bad=[]; los=get('state?char='+key_q)['los']
+    ok([(l['key'],l['on'],l['spec']) for l in los]==[(l.key,bool(l.on),l.spec.id) for l in ns.loadouts().values()],what+': the same choice in app and game: '+str([(l['key'],l['spec']) for l in los]))
+    for l in los:
+        ns.me.lo=l['key'] or None; ns.changed(); lq=urllib.parse.quote(l['key'])
+        ok(get(f'state?char={key_q}&lo={lq}')['lo']==(l['key']),'chosen: '+repr(l['key']))
+        for i in get(f'instances?char={key_q}&lo={lq}')['list']:
+            v=get(f"instance?key={urllib.parse.quote(i['key'])}&char={key_q}&lo={lq}"); go={}
+            for it in [x for b in v['bosses'] for x in b['items']]+[x for q in v['quests'] for x in q['items']]:
+                g=it.get('gain'); go[it['id']]=(g['v'],g.get('over',0),g.get('beaten',0)) if g else None
+            inst=[x for x in ns.instances().values() if x.en==i['key']]
+            rows,total,top=ns.lootRows(L.table(*inst))
+            lua={r.id:((r.gain,r.over or 0,r.beaten or 0) if r.gain else None) for r in rows.values() if not r.head}
+            num+=len(go)
+            if go!=lua or total!=v['total'] or i['ups']!=v['total']: bad.append((l['key'],i['key'],total,v['total'],i['ups'],[(k,go.get(k),lua.get(k)) for k in set(go)|set(lua) if go.get(k)!=lua.get(k)][:4]))
+    ns.me.lo=None; print('     compared',num,'items')
+    for b in bad[:6]: print('     DIFF',b)
+    ok(not bad and num>150,what+': app and addon agree on every item')
+agree(L4,ns4,'two specializations')
+# ---- saved gear sets: worn, another one with a slot left alone and a piece that is gone, one with a name that says nothing
+SETS="""SIM.sets={{name="Heal",icon=136052,items={[1]=13404,[5]=8126,[7]=9291,[8]=2244,[11]=12590,[13]=11815,[15]=12552,[16]=943,[6]=1},skip={[8]=true}},
+ {name='enhance "PvE"',icon=136055,on=true,items=SIM.equip},{name="Ding",icon=99999999,items={[1]=13404,[16]=2244,[17]=18380,[11]=19325},spec=1}}"""
+def withsets():
+    L,ns=client(open(sv).read()); L.execute(SETS); L.execute('SIM_FIRE("EQUIPMENT_SETS_CHANGED"); SIM_RUNTIMERS()'); return L,ns
+L5,ns5=withsets(); ok(ns5.gearChanged() and len(list(ns5.loadouts().values()))==4,'the game notices new sets before the app knows them'); ns5.sync(); save(L5); s=wait(lambda s:len(s['los'])>3)
+print('     ',[(l['name']['de'],l['spec'],l['on'],l['auto'],l.get('gone')) for l in s['los']])
+ok([(l['key'],l['spec'],l['on'],l.get('gone',0)) for l in s['los']]==[('=Heal','restoration',False,0),('=enhance "PvE"','enhancement',True,0),('=Ding','elemental',False,1)] and s['lo']=='=enhance "PvE"','sets with the right specialization; what is worn is chosen')
+ch=get('character?char='+key_q+'&lo='+urllib.parse.quote('=Heal')); S_={x['slot']:x.get('id') for x in ch['slots']}
+ok(S_[11]==12590 and S_[6] is None and S_[8]==12555 and ch['unit']=='heal','the set is shown, with the worn boots in the slot it leaves alone')
+ok(ch['ups'] and len({x['at'] for x in ch['ups']})==len(ch['ups']) and all(x['way'] for x in ch['ups']),'best upgrade for each slot: '+str(len(ch['ups'])))
+one=get('character?slot=11&char='+key_q)['ups']; ok(len(one)>3 and all(x['slot']==11 for x in one) and one==sorted(one,key=lambda x:-x['gain']['v']),'all upgrades for one slot')
+L5,ns5=client(open(sv).read()); L5.execute(SETS); L5.execute('SIM_FIRE("EQUIPMENT_SETS_CHANGED"); SIM_RUNTIMERS()'); ok(not ns5.gearChanged(),'after the sync the game knows that the app is up to date')
+agree(L5,ns5,'gear sets')
+ok(post('settings',{'char':key,'set':'Ding','spec':'enhancement'}).get('ok') and [l['spec'] for l in get('state')['los']]==['restoration','enhancement','enhancement'] and post('settings',{'char':key,'set':'Ding','spec':''}).get('ok') and get('state')['los'][2]['spec']=='elemental','specialization of a set can be changed')
+L5.execute('SIM.equip[1]=nil; SIM_FIRE("PLAYER_EQUIPMENT_CHANGED"); SIM_RUNTIMERS()'); ok(ns5.gearChanged(),'the game notices when something is taken off')
+if not SERVE: L5.execute('SIM.equip[1]=13404; SIM.sets=nil; SIM_FIRE("EQUIPMENT_SETS_CHANGED"); SIM_RUNTIMERS()'); save(L5); time.sleep(.8); ok(len(get('state')['los'])==2,'deleted sets are gone')
 L4.execute('SIM.zone="x"; SIM.map=329; SIM.level=60; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS(); SIM_RUNTIMERS()')
 ok(L4.eval('SIM.logging')==True and L4.eval('SIM.logcalls')<=6,'combat log is started again until the game accepts it')
 L4.execute('SlashCmdList.GEARCOMPASS("")'); L4.execute('SIM.zone=nil; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS(); SIM_RUNTIMERS()')

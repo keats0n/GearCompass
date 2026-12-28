@@ -167,7 +167,7 @@ details.done>summary{color:var(--ok);cursor:pointer}
 .have{color:var(--ok)}
 
 /* character sheet */
-.doll{display:grid;grid-template-columns:1fr minmax(230px,300px) 1fr;gap:0 22px;margin-top:4px}
+.doll{display:grid;grid-template-columns:1fr minmax(190px,230px) 1fr;gap:0 14px;padding:14px 16px 10px;position:relative}
 .doll .eq{display:flex;gap:11px;align-items:center;padding:6px 0;min-height:62px}
 .doll .r .eq{flex-direction:row-reverse;text-align:right}.doll .r .linkish{text-align:right}
 .doll .eq>div{min-width:0;line-height:1.25}
@@ -376,3 +376,34 @@ dialog.ask input{width:min(380px,80vw);background:var(--field);border:1px solid 
 .stop .acts{margin:12px 0 4px}.stop .acts .st{margin:0}
 @media(max-width:820px){.hero .back{left:12px}}
 th{white-space:nowrap}
+/* the character window: always dark like in the game, also in the light look */
+.gearwin{--text:#f0e6cf;--soft:#c9b995;--line:#5a4829;--gold:#ffd36a;--brass:#c9973e;--ok:#76e05f;--miss:#ff9275;--field:#0f0c09;--q0:#9d9d9d;--q1:#fff;--q2:#1eff00;--q3:#5aa6ff;--q4:#cb84ff;--q5:#ff8000;color:var(--text);color-scheme:dark;
+ display:grid;grid-template-columns:1fr 270px;margin-top:20px;background:#14100b;border:3px solid #7d6238;border-radius:8px;box-shadow:0 0 0 1px #000,0 0 0 4px #2b2013,0 0 0 5px #a5814a,0 12px 28px #0008;overflow:hidden}
+.gearwin .doll::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,#0000 20%,#0c0906d9 78%),linear-gradient(#0c0906a6,#0c0906a6),url(art/keep.jpg) 60% 30%/auto 130%;filter:grayscale(.75);opacity:.9}
+.gearwin.horde .doll::before{background-image:radial-gradient(ellipse at 50% 40%,#0000 20%,#0c0906d9 78%),linear-gradient(#0c0906a6,#0c0906a6),url(art/camp.jpg)}
+.gearwin .doll>*{position:relative}
+.gearwin .eq{min-height:58px;padding:3px 0}
+.gearwin .mid{align-self:start;padding-top:6px}.gearwin .mid h2{font:700 24px/1.15 var(--head);color:var(--gold);text-shadow:0 2px 3px #000}.gearwin .avg{color:var(--soft);margin-bottom:4px}
+.gearwin select,[data-theme=folio] .main .gearwin select{background:#120d08e0;color:#fff0cd;box-shadow:none}
+.gearwin .linkish,.gearwin .sl,.gearwin .up{text-shadow:0 1px 2px #000}
+.gearwin .arms{border-top:1px solid #5a482999}
+.gearwin .arms .eq{max-width:230px}
+.slotb{position:relative;flex:none;padding:3px;border-radius:7px;background:linear-gradient(145deg,#8d7043,#3c2d18 45%,#6d5531);border:1px solid #0b0805;box-shadow:0 2px 5px #000b;line-height:0}
+button.slotb:hover{background:linear-gradient(145deg,#d6b06c,#6d5531 45%,#a5814a)}
+button.slotb[aria-pressed=true]{background:linear-gradient(#ffe39a,#c9973e);box-shadow:0 0 0 1px #000,0 0 14px #ffd36ab3}
+.gearwin .slotb .ico{width:42px;height:42px;border-width:2px}
+.arrow{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;background:#123c0b;border:1px solid #76e05f}
+.arrow::after{content:"";position:absolute;left:3.500px;top:3px;border:4px solid transparent;border-top:0;border-bottom:7px solid #9bf583}
+.sets{background:linear-gradient(#241a10,#17110b);border-left:2px solid #7d6238;padding:14px 12px 16px;display:flex;flex-direction:column;gap:7px}
+.sets h2{font:700 20px var(--head);color:var(--gold);margin-bottom:4px}
+.sets p{color:var(--soft);font-size:15px;margin-top:6px}
+.gset{display:grid;grid-template-columns:42px 1fr 20px;gap:11px;align-items:center;text-align:left;padding:6px 8px;border:1px solid #4a3b26;border-radius:6px;background:linear-gradient(#1b140d,#100c08)}
+.gset:hover{border-color:#a5814a}
+.gset[aria-pressed=true]{background:linear-gradient(90deg,#6b5316,#2f2409);border-color:#ffd36a}
+.gset .ico{width:38px;height:38px}.gset .crest.xs{width:36px}
+.gset b{display:block;color:#ffe2a0;overflow-wrap:anywhere;line-height:1.2}.gset small{color:var(--soft);font-size:14px}
+.check{width:9px;height:16px;border:solid #57d63c;border-width:0 4px 4px 0;transform:rotate(42deg);margin:-4px 0 0 4px}
+.forgear{display:flex;align-items:center;gap:12px;margin:26px 0 -8px;color:var(--soft)}.lopick{display:flex;gap:10px;align-items:center;color:#f0e6cf}
+.loot small .src+*{margin-left:0}
+@media(max-width:1080px){.gearwin{grid-template-columns:1fr}.sets{border-left:0;border-top:2px solid #7d6238}}
+@media(max-width:1080px){.gearwin .mid{width:min(300px,100%);justify-self:center}}

@@ -21,6 +21,9 @@ type Char struct {
 	Extra                     map[int]map[string]float64
 	Tree                      int
 	Points                    [3]int
+	Sets                      []GearSet
+	HasSets                   bool         // the addon has looked for saved sets
+	Look                      map[int]gMat // shirt and tabard, which the item data does not know
 	file                      string
 }
 

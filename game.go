@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -50,11 +51,12 @@ type Config struct {
 	Char   string `json:"char"`
 	Ops    []Op   `json:"ops"`
 
-	Specs map[string][2]string `json:"specs"`          // character -> main and second specialization
-	Mats  map[string][]int     `json:"mats,omitempty"` // character -> recipes whose materials were put on a list
-	NoLog bool                 `json:"noLog"`          // do not use the combat log
-	Theme string               `json:"theme"`
-	Repo  string               `json:"repo"` // where updates come from, if the build does not say
+	Specs map[string][2]string         `json:"specs"`          // character -> main and second specialization
+	Sets  map[string]map[string]string `json:"sets,omitempty"` // character -> saved gear set -> specialization
+	Mats  map[string][]int             `json:"mats,omitempty"` // character -> recipes whose materials were put on a list
+	NoLog bool                         `json:"noLog"`          // do not use the combat log
+	Theme string                       `json:"theme"`
+	Repo  string                       `json:"repo"` // where updates come from, if the build does not say
 }
 
 func writeFile(path string, b []byte) error {
@@ -276,54 +278,73 @@ type saved struct {
 	addon  string           // version of the addon that wrote last
 }
 
-func readSaved(files []string) (*saved, error) {
+// readSaved reads what the addon has saved. The game empties or removes a file for a moment while it writes it, so the
+// last good content of each file is kept in good and stands in until the new one is complete.
+func readSaved(files []string, good map[string][]byte) (*saved, error) {
 	out := &saved{chars: map[string]*Char{}, lastOp: map[string]int64{}}
 	var first error
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		v, b, err := readTable(f)
 		if err == nil {
-			var v table
-			if v, err = parseSaved(string(b)); err == nil {
-				db := tab(v["GearCompassDB"])
-				lo, _ := db["lastOp"].(float64)
-				out.lastOp[f] = int64(lo)
-				if v := str(db["addon"]); newer(v, out.addon) || out.addon == "" {
-					out.addon = v
+			good[f] = b
+		} else if old := good[f]; old != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+			v, _ = parseSaved(string(old))
+		}
+		if v != nil {
+			db := tab(v["GearCompassDB"])
+			lo, _ := db["lastOp"].(float64)
+			out.lastOp[f] = int64(lo)
+			if v := str(db["addon"]); newer(v, out.addon) || out.addon == "" {
+				out.addon = v
+			}
+			for k, x := range tab(db["chars"]) {
+				t := tab(x)
+				c := &Char{Key: k, Name: str(t["name"]), Realm: str(t["realm"]), Faction: str(t["faction"]), Class: num(t["class"]),
+					Race: num(t["race"]), Level: num(t["level"]), Updated: num(t["updated"]), Skills: intMap(tab(t["skills"])),
+					Rep: intMap(tab(t["rep"])), Count: intMap(tab(t["count"])), Recipes: boolMap(tab(t["recipes"])),
+					Scanned: boolMap(tab(t["scanned"])), Done: idSet(str(t["quests"])), Log: idSet(str(t["log"])), List: map[int]Entry{}, file: f}
+				c.Equip, c.Bag, c.Bank, c.Tree = intMap(tab(t["equip"])), intMap(tab(t["bag"])), intMap(tab(t["bank"])), num(t["tree"])
+				c.HasGear, c.Money = t["equip"] != nil, num(t["money"])
+				for i, p := range strings.SplitN(str(t["points"]), ",", 3) {
+					c.Points[i] = atoi(p)
 				}
-				for k, x := range tab(db["chars"]) {
-					t := tab(x)
-					c := &Char{Key: k, Name: str(t["name"]), Realm: str(t["realm"]), Faction: str(t["faction"]), Class: num(t["class"]),
-						Race: num(t["race"]), Level: num(t["level"]), Updated: num(t["updated"]), Skills: intMap(tab(t["skills"])),
-						Rep: intMap(tab(t["rep"])), Count: intMap(tab(t["count"])), Recipes: boolMap(tab(t["recipes"])),
-						Scanned: boolMap(tab(t["scanned"])), Done: idSet(str(t["quests"])), Log: idSet(str(t["log"])), List: map[int]Entry{}, file: f}
-					c.Equip, c.Bag, c.Bank, c.Tree = intMap(tab(t["equip"])), intMap(tab(t["bag"])), intMap(tab(t["bank"])), num(t["tree"])
-					c.HasGear, c.Money = t["equip"] != nil, num(t["money"])
-					for i, p := range strings.SplitN(str(t["points"]), ",", 3) {
-						c.Points[i] = atoi(p)
+				c.Extra = map[int]map[string]float64{}
+				for id, e := range tab(t["extra"]) {
+					m := map[string]float64{}
+					for k, n := range tab(e) {
+						m[k], _ = n.(float64)
 					}
-					c.Extra = map[int]map[string]float64{}
-					for id, e := range tab(t["extra"]) {
-						m := map[string]float64{}
-						for k, n := range tab(e) {
-							m[k], _ = n.(float64)
-						}
-						c.Extra[atoi(id)] = m
+					c.Extra[atoi(id)] = m
+				}
+				c.HasQuests = c.Level > 0
+				c.Side = map[string]int{"Alliance": 1, "Horde": 2}[c.Faction]
+				for i, e := range tab(t["list"]) {
+					e := tab(e)
+					c.List[atoi(i)] = Entry{num(e["t"]), str(e["l"]), num(e["n"])}
+				}
+				c.HasSets = t["sets"] != nil
+				sets := tab(t["sets"])
+				for i := 1; i <= len(sets); i++ {
+					x := tab(sets[strconv.Itoa(i)])
+					if n := str(x["n"]); n != "" {
+						c.Sets = append(c.Sets, GearSet{Name: n, Icon: num(x["i"]), On: x["on"] == true, Spec: num(x["spec"]), Items: intMap(tab(x["it"])), Skip: boolMap(tab(x["skip"]))})
 					}
-					c.HasQuests = c.Level > 0
-					c.Side = map[string]int{"Alliance": 1, "Horde": 2}[c.Faction]
-					for i, e := range tab(t["list"]) {
-						e := tab(e)
-						c.List[atoi(i)] = Entry{num(e["t"]), str(e["l"]), num(e["n"])}
+				}
+				c.Look = map[int]gMat{}
+				for slot, x := range tab(t["look"]) {
+					c.Look[atoi(slot)] = gMat{N: str(tab(x)["n"]), Ic: num(tab(x)["i"]), Q: num(tab(x)["q"])}
+				}
+				lists := tab(t["lists"])
+				for i := 1; i <= len(lists); i++ {
+					if s := str(lists[strconv.Itoa(i)]); s != "" {
+						c.Lists = append(c.Lists, s)
 					}
-					lists := tab(t["lists"])
-					for i := 1; i <= len(lists); i++ {
-						if s := str(lists[strconv.Itoa(i)]); s != "" {
-							c.Lists = append(c.Lists, s)
-						}
-					}
-					if old := out.chars[k]; old == nil || old.Updated < c.Updated {
-						out.chars[k] = c
-					}
+				}
+				if old := out.chars[k]; old == nil || old.Updated < c.Updated {
+					out.chars[k] = c
 				}
 			}
 		}
@@ -334,11 +355,33 @@ func readSaved(files []string) (*saved, error) {
 	return out, first
 }
 
+func readTable(f string) (table, []byte, error) {
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, nil, errors.New("saved variables: empty file")
+	}
+	v, err := parseSaved(string(b))
+	if err != nil {
+		return nil, nil, err
+	}
+	return v, b, nil
+}
+
 // applyPending shows changes made here right away, and drops those the game has already taken over.
-func applyPending(s *saved, ops []Op) (keep []Op) {
+// If not everything could be read (partial), changes for characters that are missing stay.
+func applyPending(s *saved, ops []Op, partial bool) (keep []Op) {
 	for _, o := range ops {
 		c := s.chars[o.Char]
-		if c == nil || o.ID <= s.lastOp[c.file] {
+		if c == nil {
+			if partial {
+				keep = append(keep, o)
+			}
+			continue
+		}
+		if o.ID <= s.lastOp[c.file] {
 			continue
 		}
 		keep = append(keep, o)

@@ -13,9 +13,59 @@ function ns.specs()
   local me = ns.me
   return me and data().chars[me.name .. "-" .. me.realm] or nil
 end
-function ns.spec()
-  local s = ns.specs()
-  return s and (s[ns.specIndex or 1] or s[1])
+
+-- what upgrades can be worked out for: the worn gear or a saved set, each with its specialization.
+-- The app says which numbers belong to which; a set it does not know yet gets those of the worn gear.
+function ns.loadouts()
+  local d = ns.specs()
+  if not d then return {} end
+  local out, on = {}, false
+  local main = d[d.at[""] or 0]
+  for _, s in ipairs(ns.me.sets or {}) do
+    local l = { key = "=" .. s.n, name = s.n, set = s, on = s.on and not on, spec = d[d.at["=" .. s.n] or 0] }
+    on = on or l.on
+    out[#out + 1] = l
+  end
+  main = main or out[1] and out[1].spec or d[1]
+  for _, l in ipairs(out) do if not l.spec then l.spec, l.new = main, true end end
+  if not on then table.insert(out, 1, { key = "", on = true, spec = main }) end
+  if d.at["2"] then out[#out + 1] = { key = "2", spec = d[d.at["2"]] } end
+  return out
+end
+
+-- the chosen one, or what is worn
+function ns.loadout()
+  local all, worn = ns.loadouts(), nil
+  for _, l in ipairs(all) do
+    if ns.me.lo and l.key == ns.me.lo then return l end
+    if l.on then worn = worn or l end
+  end
+  return worn
+end
+function ns.spec() local l = ns.loadout(); return l and l.spec end
+function ns.loadoutName(l)
+  return l.name or l.key == "" and #(ns.me.sets or {}) > 0 and L.worn or l.spec[ns.lang()]
+end
+
+-- worn gear, bags and bank as they would be with a set on
+local function wearing(me, set)
+  local equip, bag, bank = {}, {}, {}
+  for id, n in pairs(me.bag or {}) do bag[id] = n end
+  for id, n in pairs(me.bank or {}) do bank[id] = n end
+  for _, id in pairs(me.equip) do bag[id] = (bag[id] or 0) + 1 end
+  for s = 1, 19 do
+    local id
+    if set.skip[s] then id = me.equip[s] else id = set.it[s] end
+    if id then
+      local there = true
+      if (bag[id] or 0) > 0 then bag[id] = bag[id] - 1
+      elseif (bank[id] or 0) > 0 then bank[id] = bank[id] - 1
+      elseif next(me.bank or {}) then there = false end -- sold or thrown away
+      if there then equip[s] = id end
+    end
+  end
+  for _, m in ipairs({ bag, bank }) do for id, n in pairs(m) do if n <= 0 then m[id] = nil end end end
+  return equip, bag, bank
 end
 
 local function table_of(spec)
@@ -36,13 +86,16 @@ function ns.changed()
 end
 
 local function rater()
-  local me, spec = ns.me, ns.spec()
+  local me, lo = ns.me, ns.loadout()
+  local spec = lo and lo.spec
   if not me or not spec or not me.equip then return nil end
-  if R and R.spec == spec then return R end
+  if R and R.key == lo.key and R.spec == spec then return R end
   local t, level = table_of(spec), UnitLevel("player")
-  R = { spec = spec, t = t, modes = {}, worn = {}, n = {}, owned = {} }
+  R = { key = lo.key, spec = spec, t = t, modes = {}, worn = {}, n = {}, owned = {} }
   for k in pairs(spec.hands) do R.modes[k] = true end
   local equip, bag, bank = me.equip, me.bag or {}, me.bank or {}
+  if lo.set and not lo.on then equip, bag, bank = wearing(me, lo.set) end
+  R.equip = equip
   local function extra(id)
     local x = 0
     for k, v in pairs(me.extra and me.extra[id] or {}) do x = x + (spec.w[k] or 0) * v end
@@ -107,7 +160,7 @@ end
 function ns.gain(id)
   local r = rater()
   if not r or not r.usable(id) or (r.n[id] or 0) > 0 then return nil end
-  local inv, equip = r.inv(id), ns.me.equip
+  local inv, equip = r.inv(id), r.equip
   local function round(x) return math.floor(x / r.spec.per * 10 + 0.5001) / 10 end
   if HAND[inv] then
     local v, m = r.set(id)

@@ -10,6 +10,7 @@ local browse               -- the list of all dungeons, although the player is i
 local used                 -- height of the rows drawn
 local listBtn, menu
 local edit                 -- small window at a row: list and amount
+local loMenu               -- choose the gear that upgrades are worked out for
 local function onList(e) local c = ns.me.cur; return not c or (e.l or "") == c end -- cur: nil for all, "" for the first list
 local listName = ns.listName
 
@@ -207,7 +208,8 @@ local function drawDungeon()
   local list = picked and { picked } or (not browse and ns.here and ns.instancesOn(ns.here)) or {}
   if #list == 0 then return drawChoice(spec) end
   local data, total = ns.lootRows(list)
-  top(ns.scene(list[1].map), ns.place(list), total == 0 and L.noups or (total == 1 and L.oneFor or L.nFor):format(total == 1 and spec[lang] or total, spec[lang]))
+  local who = ns.loadoutName(ns.loadout())
+  top(ns.scene(list[1].map), ns.place(list), total == 0 and L.noups or (total == 1 and L.oneFor or L.nFor):format(total == 1 and who or total, who))
   for _, d in ipairs(data) do
     n = n + 1
     if d.head then
@@ -257,13 +259,14 @@ function ns.refresh()
   box.frame:SetShown(goals)
   listBtn:SetShown(goals)
   listBtn.label:SetText(ns.me.cur and listName(ns.me.cur) or L.all)
-  if not goals then menu:Hide() end
+  if goals then loMenu:Hide() else menu:Hide() end
   box.ph:SetText(L.search)
   box.ph:SetShown(box:GetText() == "")
   specBtn:SetShown(not goals and spec ~= nil)
   if spec then
-    specBtn.label:SetText(L.rated:format(spec[ns.lang()]))
-    specBtn:SetEnabled(specs[2] ~= nil)
+    local lo = ns.loadout()
+    specBtn.label:SetText(lo.name and L.set:format(lo.name) or L.rated:format(spec[ns.lang()]))
+    specBtn:SetEnabled(#ns.loadouts() > 1)
   end
   backBtn:SetShown(not goals and (picked ~= nil or ns.here ~= nil and not browse and #ns.instancesOn(ns.here) > 0))
   backBtn.label:SetText("‹ " .. L.back)
@@ -272,6 +275,7 @@ function ns.refresh()
   msg = ""
   if not ns.media then msg = L.relaunch
   elseif ns.dirty then msg = L.pending:format(L.sync)
+  elseif ns.gearChanged() then msg = L.geared:format(L.sync)
   elseif not goals and specs and UnitLevel("player") >= 60 and not specs.top then msg = L.stale
   elseif goals and not next(ns.app.info or {}) and next(ns.list()) then msg = L.noapp:format(L.sync)
   elseif goals and next(ns.me.skills or {}) and not next(ns.me.scanned or {}) then msg = L.openprof
@@ -449,7 +453,7 @@ local function buildEdit()
     self:SetPoint("TOPRIGHT", r, "BOTTOMRIGHT", -4, 2)
     self:Show()
   end
-  win:SetScript("OnHide", function() edit:close(); menu:Hide() end)
+  win:SetScript("OnHide", function() edit:close(); menu:Hide(); loMenu:Hide() end)
 end
 
 local function buildTab(x)
@@ -509,7 +513,7 @@ local function build()
   close:SetScript("OnClick", function() win:Hide() end)
 
   tabGoals, tabDungeon = buildTab(14), buildTab(146)
-  tabGoals:SetScript("OnClick", function() edit:close(); tab = "goals"; scroll:to(0); ns.refresh() end)
+  tabGoals:SetScript("OnClick", function() edit:close(); loMenu:Hide(); tab = "goals"; scroll:to(0); ns.refresh() end)
   tabDungeon:SetScript("OnClick", function() edit:close(); tab = "dungeon"; scroll:to(0); ns.refresh() end)
 
   backBtn = ns.button(win, 150, 26, "dark")
@@ -517,7 +521,34 @@ local function build()
   backBtn:SetScript("OnClick", function() picked, browse = nil, true; scroll:to(0); ns.refresh() end)
   specBtn = ns.button(win, 220, 26, "dark")
   specBtn:SetPoint("TOPRIGHT", -12, -154)
-  specBtn:SetScript("OnClick", function() ns.specIndex = ns.specIndex == 2 and 1 or 2; ns.changed() end)
+  loMenu = CreateFrame("Frame", "GearCompassLoadouts", win)
+  loMenu:SetPoint("TOPRIGHT", specBtn, "BOTTOMRIGHT", 0, -2)
+  loMenu:SetFrameLevel(win:GetFrameLevel() + 30)
+  loMenu:EnableMouse(true)
+  loMenu:Hide()
+  local lb = ns.flat(loMenu, "BACKGROUND", 0, 0.06, 0.045, 0.03)
+  lb:SetAllPoints()
+  ns.line(loMenu, 0.79, 0.59, 0.24, 1)
+  loMenu.rows = {}
+  specBtn:SetScript("OnClick", function()
+    if loMenu:IsShown() then loMenu:Hide() return end
+    local all, now = ns.loadouts(), ns.loadout()
+    for i = 1, math.max(#all, #loMenu.rows) do
+      local b, l = loMenu.rows[i] or menuRow(loMenu, i, 2), all[i]
+      b:SetShown(l ~= nil)
+      if l then
+        b.name:SetPoint("RIGHT", -100, 0)
+        b.name:SetText(ns.loadoutName(l))
+        local c = l.key == now.key and ns.GOLD or ns.TEXT
+        b.name:SetTextColor(c[1], c[2], c[3])
+        b.num:SetText(l.new and L.newset or (l.name or l.key == "" and #(ns.me.sets or {}) > 0) and l.spec[ns.lang()] or "")
+        -- what is worn is the default, so it is not written down: after changing the set the window follows
+        b:SetScript("OnClick", function() loMenu:Hide(); ns.me.lo = not l.on and l.key or nil; scroll:to(0); ns.changed() end)
+      end
+    end
+    loMenu:SetSize(220, #all * 26 + 4)
+    loMenu:Show()
+  end)
 
   local f = CreateFrame("Frame", nil, win)
   f:SetPoint("TOPLEFT", 14, -154)
@@ -692,11 +723,14 @@ function ns.setupUI()
     end)
   end)
   b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-  b:SetScript("OnClick", ns.toggle)
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  b:SetScript("OnClick", function(_, button) if button == "RightButton" then ns.sync() else ns.toggle() end end)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText(L.title)
     GameTooltip:AddLine(L.minimap, 1, 1, 1)
+    GameTooltip:AddLine(L.minisync, 1, 1, 1)
+    if ns.gearChanged() then GameTooltip:AddLine(L.geared:format(L.sync), 0.88, 0.71, 0.32, true) end
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
