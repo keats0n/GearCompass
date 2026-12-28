@@ -120,7 +120,7 @@ func (a *App) notify(msg string) {
 }
 
 func (a *App) watch() {
-	for range time.Tick(time.Second) {
+	for range time.Tick(200 * time.Millisecond) { // a reload of the interface takes a few seconds: being quick here can save the player a second one
 		a.mu.Lock()
 		if a.cfg.WowDir != "" {
 			if s := stamp(savedFiles(a.cfg.WowDir)); s != a.stamp {
@@ -148,11 +148,8 @@ func (a *App) refresh() {
 	a.loading = true
 	old := a.db
 	a.notify("loading")
+	rp := a.repo()
 	a.mu.Unlock()
-	rp := a.cfg.Repo
-	if repo != "" {
-		rp = repo
-	}
 	db, err := refreshData(filepath.Join(a.dir, "data"), old, rp)
 	a.mu.Lock()
 	a.loading, a.dataErr = false, ""
@@ -651,8 +648,12 @@ func (a *App) routes(port string) http.Handler {
 			if b.Op == "rename" {
 				name = b.To
 			}
-			name, err := c.listName(name)
-			if err != nil || len(c.Lists) >= 20 {
+			old := ""
+			if b.Op == "rename" {
+				old = b.List
+			}
+			name, err := c.listName(name, old)
+			if err != nil || b.Op == "newlist" && len(c.Lists) >= 20 {
 				return fmt.Errorf("listname")
 			}
 			if b.Op == "rename" {
@@ -663,8 +664,11 @@ func (a *App) routes(port string) http.Handler {
 		case "dellist":
 			do(Op{Op: "dellist", List: b.List})
 		case "import": // what was collected before the game was connected
+			if local { // nobody to give it to yet
+				return fmt.Errorf("nochar")
+			}
 			for _, l := range a.cfg.Local.Lists {
-				if name, err := c.listName(l); err == nil {
+				if name, err := c.listName(l, ""); err == nil {
 					do(Op{Op: "newlist", List: name})
 				}
 			}

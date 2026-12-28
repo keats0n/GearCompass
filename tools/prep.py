@@ -238,7 +238,7 @@ if os.path.isdir(FDB):
             l=[x for x in l if npc(x[0])]
             if l: e[key]=l
         if 'd' in e and k in fi and fi[k][3]==6: e['s']=(e.get('s',[])+[x for x in e.pop('d') if x[0] not in {y[0] for y in e.get('s',[])}])[:26] # leather comes from skinning
-        o=[[i,r] for i,r in sec['odrop'].get(k,[]) if r>=100 and objx(i)]
+        o=[[i,r] for i,r in sec['odrop'].get(k,[]) if r>=100 and i!=180248 and objx(i)] # 180248: a school that is only there during the fishing contest
         top=max([x[1] for x in o],default=0); o=[x for x in o if x[1]*5>=top] # a vein beats the odd chest
         if top>=5000 and 'd' in e: e['d']=[x for x in e['d'] if x[1]>=1000]
         if not e.get('d',1): del e['d']

@@ -1060,9 +1060,12 @@ func (d *DB) thing(obj bool, id int) (Name, *Place, *gNpc) {
 				p = &Place{Zone: *in, Inst: f.I}
 			}
 		}
-		for z, s := range f.S {
-			if a := atoi(z); p == nil && len(s) >= 3 && d.zoneName[a].En != "" {
-				p = &Place{Zone: d.zoneName[a], X: float64(s[1]) / 10, Y: float64(s[2]) / 10, Area: a}
+		if p == nil { // the zone with the most places
+			top := 0
+			for z, s := range f.S {
+				if a := atoi(z); len(s) >= 3 && d.zoneName[a].En != "" && (p == nil || s[0] > top || s[0] == top && a < p.Area) {
+					p, top = &Place{Zone: d.zoneName[a], X: float64(s[1]) / 10, Y: float64(s[2]) / 10, Area: a}, s[0]
+				}
 			}
 		}
 	}

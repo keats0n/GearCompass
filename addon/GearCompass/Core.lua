@@ -9,17 +9,19 @@ local T = {
     added = "%s is on your list.", exists = "%s is already on your list.", removed = "%s removed from your list.",
     wanted = "On your GearCompass list", noresult = "No item found.", add = "Add", have = "owned",
     openprof = "Open your profession windows once so the app knows your recipes.",
-    here = "Goals in this place: %d", noapp = "The PC app has not sent details yet. Click “%s”.",
+    here = "On your list and found here: %d", noapp = "The PC app has not sent details yet. Click “%s”.",
     remove = "Click: remove from list", combat = "Not possible in combat.",
     help = "/gc – open list   /gc add <item>   /gc sync   /gc lang de|en",
     minimap = "Click: open or close GearCompass",
     goals = "To Get", all = "All lists", newlist = "New list, then Enter", dungeon = "Dungeon", upgrades = "%d upgrades in %s", oneIn = "1 upgrade in %s", showall = "Click to see all of them",
     noups = "No upgrade for you here.", needsync = "Sync with the app once, then your upgrades show up here.",
+    again = "The app has your character now. Sync once more, then your upgrades show up here. Still nothing? Then the PC app is not running.",
+    more = "Where to get the new entries arrives with the next sync.", badlist = "That name is taken or does not work. Up to 30 characters, 20 lists at most.",
     stale = "You reached level 60. Sync once so the rating fits.", choose = "Pick a dungeon or raid", back = "All dungeons",
     replaces = "replaces %s", empty_slot = "slot is still empty", inbags = "%s in your bags or bank is better", quest = "Quest: %s",
     trash = "Trash", shared = "Several bosses", effect = "special effect not counted", levels = "Level %d–%d",
     ap = "attack power", sp = "spell power", heal = "healing", pt = "points", spec = "Rated for %s", unknownItem = "Item %d",
-    mygoals = "All lists", nItems = "%d items", oneItem = "1 item", nHave = "%d of them owned", dungeons = "Dungeons and raids", goal = "your goal",
+    mygoals = "All lists", nItems = "%d items", oneItem = "1 item", nHave = "%d of them owned", dungeons = "Dungeons and raids", goal = "on your list",
     nFor = "%d upgrades for %s", oneFor = "1 upgrade for %s", rated = "Specialization: %s", relaunch = "Start WoW again once to load the new look.",
     pending = "Unsent changes. Click “%s”.",
   },
@@ -30,17 +32,19 @@ local T = {
     added = "%s steht jetzt auf deiner Liste.", exists = "%s steht schon auf deiner Liste.", removed = "%s wurde von der Liste entfernt.",
     wanted = "Auf deiner GearCompass-Liste", noresult = "Kein Item gefunden.", add = "Hinzufügen", have = "hast du",
     openprof = "Öffne einmal deine Berufsfenster, damit die App deine Rezepte kennt.",
-    here = "Ziele an diesem Ort: %d", noapp = "Die PC-App hat noch keine Details geschickt. Klicke auf „%s“.",
+    here = "Von deiner Liste gibt es hier: %d", noapp = "Die PC-App hat noch keine Details geschickt. Klicke auf „%s“.",
     remove = "Klick: von der Liste entfernen", combat = "Im Kampf nicht möglich.",
     help = "/gc – Liste öffnen   /gc add <Item>   /gc sync   /gc lang de|en",
     minimap = "Klick: GearCompass öffnen oder schließen",
     goals = "To Get", all = "Alle Listen", newlist = "Neue Liste, dann Enter", dungeon = "Dungeon", upgrades = "%d Upgrades in %s", oneIn = "1 Upgrade in %s", showall = "Klick: alle anzeigen",
     noups = "Hier gibt es kein Upgrade für dich.", needsync = "Gleiche einmal mit der App ab, dann erscheinen hier deine Upgrades.",
+    again = "Die App kennt deinen Charakter jetzt. Gleiche noch einmal ab, dann erscheinen hier deine Upgrades. Passiert nichts, läuft die PC-App nicht.",
+    more = "Fundorte der neuen Einträge kommen mit dem nächsten Abgleich.", badlist = "Den Namen gibt es schon, oder er passt nicht. Erlaubt sind 30 Zeichen und höchstens 20 Listen.",
     stale = "Du hast Stufe 60 erreicht. Gleiche einmal ab, damit die Bewertung passt.", choose = "Wähle einen Dungeon oder Raid", back = "Alle Dungeons",
     replaces = "ersetzt %s", empty_slot = "Slot ist noch leer", inbags = "%s in Tasche oder Bank ist besser", quest = "Quest: %s",
     trash = "Trash", shared = "Mehrere Bosse", effect = "Spezialeffekt nicht eingerechnet", levels = "Stufe %d–%d",
     ap = "Angriffskraft", sp = "Zaubermacht", heal = "Heilung", pt = "Punkte", spec = "Bewertet für %s", unknownItem = "Item %d",
-    mygoals = "Alle Listen", nItems = "%d Items", oneItem = "1 Item", nHave = "%d davon hast du schon", dungeons = "Dungeons und Raids", goal = "dein Ziel",
+    mygoals = "Alle Listen", nItems = "%d Items", oneItem = "1 Item", nHave = "%d davon hast du schon", dungeons = "Dungeons und Raids", goal = "auf deiner Liste",
     nFor = "%d Upgrades für %s", oneFor = "1 Upgrade für %s", rated = "Spezialisierung: %s", relaunch = "Starte WoW einmal neu, damit der neue Look geladen wird.",
     pending = "Deine Änderungen sind noch nicht in der App. Klicke auf „%s“.",
   },
@@ -143,7 +147,7 @@ ns.knownList = known
 
 function ns.newList(name)
   name = (name or ""):gsub("[%c|\"\\]", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
-  if not ns.me or name == "" or #name > 30 or name:lower() == "to get" then return end
+  if not ns.me or name == "" or (strlenutf8 and strlenutf8(name) or #name) > 30 or name:lower() == "to get" then return end
   for _, l in ipairs(ns.lists()) do if l:lower() == name:lower() then return l end end
   if #ns.lists() >= 20 then return end
   ns.me.lists = ns.me.lists or {}
@@ -346,6 +350,7 @@ end
 function ns.sync()
   if InCombatLockdown() then ns.print(L.combat) return end
   ns.snapshot(true)
+  if ns.me then ns.me.asked = true end -- the app has been told about this character
   ReloadUI()
 end
 
@@ -391,7 +396,7 @@ local function announce()
   local out = {}
   for id in pairs(ns.list()) do
     local i = ns.app.info and ns.app.info[id]
-    if i and not i.own and i.m then
+    if i and not ns.done(id) and i.m then
       for _, m in ipairs(i.m) do
         if m == map then
           local name, q = ns.item(id)

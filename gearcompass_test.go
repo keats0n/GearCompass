@@ -39,6 +39,49 @@ func TestSavedVariablesNeverPanics(t *testing.T) {
 }
 
 // The addon reports its version to the app, so both must be raised together.
+// What the page says about a character must be true: nothing unknown may count as done, and the own profession comes first.
+func TestHonest(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Char{Key: "x", Class: 7, Race: 2, Side: 2, Level: 60, Skills: map[int]int{165: 285}, Rep: map[int]int{}, Count: map[int]int{},
+		Recipes: map[int]bool{}, Scanned: map[int]bool{165: true}, Done: map[int]bool{}, Log: map[int]bool{}, HasQuests: true, HasGear: true}
+	v := d.view(c, 252561) // Living Crown
+	if w := v.Ways[0]; w.T != "craft" || w.Learned != "no" || len(w.Pats) == 0 || len(w.Pats[0].Ways) == 0 || v.State != "missing" {
+		t.Errorf("Living Crown: %s %s %s", w.T, w.Learned, v.State)
+	}
+	c.Recipes[v.Ways[0].ID], c.Skills[165] = true, 300
+	for _, m := range v.Ways[0].Mats {
+		c.Count[m.ID] = m.Need
+	}
+	if v = d.view(c, 252561); v.Ways[0].T != "craft" || v.State != "ready" {
+		t.Errorf("Living Crown with everything: %s %s", v.Ways[0].T, v.State)
+	}
+	for k := range d.g.Items {
+		v := d.view(c, atoi(k))
+		if v.State != "ready" {
+			continue
+		}
+		for _, r := range v.Ways[0].Reqs {
+			if r.S == "unknown" || r.S == "miss" {
+				t.Fatalf("%s is called ready although %s is %s", k, r.K, r.S)
+			}
+		}
+	}
+	for id, how := range map[int]string{14344: "enchant", 13759: "fish", 8171: "skin", 13422: "fish", 14256: ""} {
+		if v := d.view(c, id); v.How != how || !v.Mat {
+			t.Errorf("%d: %q", id, v.How)
+		}
+	}
+	if v := d.view(c, 14256); v.short(true) != "Teufelswald, Azshara" {
+		t.Error(v.short(true))
+	}
+	if v := d.view(c, 12562); v.Mat { // a quest item is no material
+		t.Error("quest item")
+	}
+}
+
 func TestVersions(t *testing.T) {
 	b, err := os.ReadFile("addon/GearCompass/GearCompass.toc")
 	if err != nil || !strings.Contains(string(b), "## Version: "+version+"\n") {

@@ -19,14 +19,14 @@ Neue Itemdaten holt sie ohne Klick. Fehlende deutsche Namen lädt sie von Wowhea
 
 - `/gc` öffnet das Fenster mit deinen Listen („To Get“) und „Dungeon“. Der Knopf an der Minikarte tut dasselbe.
 - Beim Betreten eines Dungeons oder Raids zeigt ein Hinweis die besten Upgrades.
-- Strg+Alt+Klick auf ein Item macht es zum Ziel.
+- Strg+Alt+Klick auf ein Item setzt es auf deine Liste.
 - `/gc add <Name, ID oder Link>`, `/gc sync`, `/gc lang de` oder `en`
 
-WoW schreibt Addon-Daten nur bei `/reload` oder beim Ausloggen auf die Festplatte. Deshalb lädt „Mit App abgleichen“ das Interface neu.
+WoW schreibt Addon-Daten nur bei `/reload` oder beim Ausloggen auf die Festplatte. Deshalb lädt „Mit App abgleichen“ das Interface neu. Was die App daraus berechnet, zum Beispiel deine Upgrades je Dungeon, kommt oft erst beim nächsten Abgleich ins Spiel.
 
 ## BiS-Listen
 
-Es gibt keine offizielle Liste von Blizzard. Die App vergleicht Wowhead, wowtbc.gg und WoWSims und zeigt, wie viele Quellen ein Item als beste Wahl nennen.
+Es gibt keine offizielle Liste von Blizzard. Die App fasst Wowhead, wowtbc.gg und WoWSims zusammen: Oben steht, was die meisten Quellen empfehlen.
 
 ## Grenzen
 

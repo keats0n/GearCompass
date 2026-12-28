@@ -197,7 +197,7 @@ local function drawDungeon()
   local spec = ns.spec()
   if not spec then
     top("scene_keep", L.dungeons, "")
-    return 0, L.needsync
+    return 0, ns.me.asked and L.again or L.needsync
   end
   local lang, n = ns.lang(), 0
   local list = picked and { picked } or (not browse and ns.here and ns.instancesOn(ns.here)) or {}
@@ -269,7 +269,10 @@ function ns.refresh()
   elseif ns.dirty then msg = L.pending:format(L.sync)
   elseif not goals and specs and UnitLevel("player") >= 60 and not specs.top then msg = L.stale
   elseif goals and not next(ns.app.info or {}) and next(ns.list()) then msg = L.noapp:format(L.sync)
-  elseif goals and next(ns.me.skills or {}) and not next(ns.me.scanned or {}) then msg = L.openprof end
+  elseif goals and next(ns.me.skills or {}) and not next(ns.me.scanned or {}) then msg = L.openprof
+  elseif goals then
+    for id in pairs(ns.list()) do if not ns.app.info[id] then msg = L.more break end end
+  end
   status:SetText(msg)
 end
 
@@ -453,7 +456,7 @@ local function build()
   end
   new:SetScript("OnEnterPressed", function(self)
     local l = ns.newList(self:GetText())
-    if l then self:SetText(""); self:ClearFocus(); choose(l) end
+    if l then self:SetText(""); self:ClearFocus(); choose(l) elseif self:GetText() ~= "" then ns.print(L.badlist) end
   end)
   local function open()
     local l = { false, "" }

@@ -385,14 +385,14 @@ func (c *Char) apply(o Op) {
 
 var listRe = regexp.MustCompile(`^[^\x00-\x1f|"\\]{1,30}$`)
 
-// listName checks a name for a new list.
-func (c *Char) listName(s string) (string, error) {
+// listName checks a name for a new list. old is the list that gets the name, if there is one.
+func (c *Char) listName(s, old string) (string, error) {
 	s = strings.Join(strings.Fields(s), " ")
 	if !listRe.MatchString(s) || strings.EqualFold(s, "To Get") {
 		return "", fmt.Errorf("listname")
 	}
 	for _, l := range c.Lists {
-		if strings.EqualFold(l, s) {
+		if l != old && strings.EqualFold(l, s) {
 			return "", fmt.Errorf("listname")
 		}
 	}
@@ -484,8 +484,34 @@ func (w *Way) short(de bool) string {
 		if r.S == "miss" && r.K == "key" {
 			s += p(" – fehlt: ", " – missing: ") + n(*r.Name)
 		}
+		if r.S == "miss" && r.K == "recipe" {
+			s += p(" – Rezept fehlt", " – recipe missing")
+		}
 	}
 	return classRe.ReplaceAllString(s, " ")
+}
+
+// short is the same line for an item: materials name their zones, as in the app.
+func (v *ItemView) short(de bool) string {
+	if v.Mat && len(v.Zones) > 0 {
+		var l []string
+		for _, z := range v.Zones {
+			if de {
+				l = append(l, z.De)
+			} else {
+				l = append(l, z.En)
+			}
+		}
+		return strings.Join(l, ", ")
+	}
+	if len(v.Ways) > 0 {
+		return v.Ways[0].short(de)
+	}
+	s := map[string][2]string{"enchant": {"Entzaubern", "Disenchanting"}, "fish": {"Angeln", "Fishing"}, "skin": {"Kürschnern", "Skinning"}, "": {"Quelle unbekannt", "Source unknown"}}[v.How]
+	if de {
+		return s[0]
+	}
+	return s[1]
 }
 
 // appData is the file the addon reads on the next interface reload.
@@ -527,7 +553,7 @@ func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool) []byte {
 					}
 				}
 			}
-			if done[id] || len(v.Ways) == 0 {
+			if done[id] {
 				continue
 			}
 			done[id] = true
@@ -535,7 +561,7 @@ func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool) []byte {
 			for _, m := range v.MapHints {
 				maps = append(maps, strconv.Itoa(m))
 			}
-			fmt.Fprintf(&b, "[%d] = { de = %s, en = %s, m = { %s } },\n", id, luaQuote(v.Ways[0].short(true)), luaQuote(v.Ways[0].short(false)), strings.Join(maps, ", "))
+			fmt.Fprintf(&b, "[%d] = { de = %s, en = %s, m = { %s } },\n", id, luaQuote(v.short(true)), luaQuote(v.short(false)), strings.Join(maps, ", "))
 		}
 	}
 	list := func(m map[int]bool) string {

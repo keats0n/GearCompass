@@ -186,7 +186,7 @@ function listBox(i){
   const num=i.mat?h("input.num",{type:"number",min:1,max:99999,value:n||"",placeholder:t("l_n"),"aria-label":t("l_n"),onchange(e){if(i.onList)change("add",[i.id],cur,Math.max(0,+e.target.value||0))}}):null;
   return h("div.listbox",null,h("span",null,t(i.onList?"l_is":"l_to")),l,num,i.onList?h("button.btn",{onclick(){change("remove",[i.id])}},t("onlist")):h("button.btn.prime",{onclick(){change("add",[i.id],l.value===NEW?"":l.value,num?Math.max(0,+num.value||0):0)}},t("add")));
 }
-const GROUPS=["ready","missing","closed","blocked","unknown","owned"];
+const GROUPS=["ready","missing","unsure","closed","blocked","unknown","owned"];
 const order=l=>GROUPS.flatMap(g=>l.filter(i=>i.state===g).sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)));
 
 function draw(){
@@ -197,6 +197,8 @@ function draw(){
   if($(".scroll"))$(".scroll").scrollTop=st;$(".main").scrollTop=mt;
   if(keep&&$(".find input")){const i=$(".find input");i.focus();i.setSelectionRange(...keep)}
 }
+const stand=c=>t("sync",{t:new Date(c.updated*1000).toLocaleString(lang==="de"?"de-DE":"en-GB",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})});
+const GEAR="M10.300 3h3.400l.5 2.600 1.800 1 2.500-.9 1.700 3-2 1.700v2.100l2 1.700-1.700 3-2.500-.9-1.800 1-.5 2.700h-3.400l-.5-2.700-1.800-1-2.500.9-1.700-3 2-1.700v-2.100l-2-1.700 1.700-3 2.500.9 1.800-1zM12 9a3 3 0 100 6 3 3 0 000-6z";
 function top(){
   const c=S.chars.find(x=>x.key===S.char);
   return h("header.top",null,
@@ -205,9 +207,9 @@ function top(){
     S.update&&!S.updating?h("button.btn.prime",{onclick(){api("update",{})}},t("upd_btn",{v:S.update.version})):null,
     S.updating?h("span.st.note",{role:"status"},t("upd_run")):null,
     S.chars.length?h("select",{"aria-label":t("character"),onchange(e){S.char=e.target.value;sel=null;load()}},S.chars.map(x=>{const o=h("option",{value:x.key},`${x.name}, ${t("cls")[x.class]||""} ${x.level}`);o.selected=x.key===S.char;return o})):null,
-    c?h("span.st.note",{title:c.realm},t("sync",{t:new Date(c.updated*1000).toLocaleString(lang==="de"?"de-DE":"en-GB",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})})):null,
+    c?h("span.st.note.when",{title:c.realm},stand(c)):null,
     h("div.lang",null,["de","en"].map(l=>h("button",{"aria-pressed":lang===l,title:l==="de"?"Deutsch":"English",async onclick(){lang=l;document.documentElement.lang=l;draw();await api("settings",{lang:l});load()}},l.toUpperCase()))),
-    h("button.btn.bare",{"aria-current":view==="settings",onclick(){go("settings")}},t("settings")));
+    h("button.btn.bare.gear",{"aria-current":view==="settings",title:t("settings"),"aria-label":t("settings"),onclick(){go("settings")}},(()=>{const v=glyph("any");v.firstChild.setAttribute("d",GEAR);return v})()));
 }
 function side(){
   if(view==="dungeons")return h("aside.side",null,h("div.scroll",null,instSide()));
@@ -223,9 +225,9 @@ function side(){
     const mine=S.items.filter(i=>onLst(i)&&(!F.goal||GROUP[i.slot]===F.goal));
     list=[h("div.lists",null,[null,...lists()].map(l=>{const n=S.items.filter(i=>l===null||(i.list||"")===l).length;return h("button",{"aria-pressed":view==="goals"&&!sel&&LST===l,onclick(){LST=l;go("goals")}},h("span",null,listName(l)),h("b",null,n))}),h("button.new",{onclick(){newList(()=>go("goals"))}},t("l_newdots"))),
       GROUPS.map(g=>{const l=order(mine).filter(i=>i.state===g);
-        return l.length?[h("div.group",null,h("span",null,t(!real()&&(g==="ready"||g==="missing")?"g_saved":"g_"+g)),h("span",null,l.length)),l.map(i=>h("button.row",{"aria-current":view==="goals"&&sel===i.id,...hover(i.id),onclick(){open(i.id)}},ico(i.id,i.q,i.slot,"s"),h("span.nm",{class:"q"+i.q},N(i.name)),real()?h("span.dot."+g):null,h("small",null,way(i))))]:null})];
+        return l.length?[h("div.group",null,h("span",null,t(!real()&&(g==="ready"||g==="missing"||g==="unsure")?"g_saved":"g_"+g)),h("span",null,l.length)),l.map(i=>h("button.row",{"aria-current":view==="goals"&&sel===i.id,...hover(i.id),onclick(){open(i.id)}},ico(i.id,i.q,i.slot,"s"),h("span.nm",{class:"q"+i.q},N(i.name)),real()?h("span.dot."+g):null,h("small",null,way(i))))]:null})];
   }
-  return h("aside.side",null,h("div.find",null,h("input",{type:"search",placeholder:t("find"),"aria-label":t("find"),value:query,oninput(e){query=e.target.value;clearTimeout(timer);if(query.trim().length<2){hits=null;draw();return}timer=setTimeout(async()=>{await find();draw()},160)}}),view==="goals"&&S.items.length>5?pickList(t("f_slots"),[["",t("f_all")],...Object.keys(GLYPH).filter(k=>k!=="any").map(k=>[k,t("grp")[k]])],F.goal,v=>setF({goal:v})):null),h("div.scroll",null,list));
+  return h("aside.side",null,h("div.find",null,h("input",{type:"search",placeholder:t("find"),"aria-label":t("find"),value:query,oninput(e){query=e.target.value;clearTimeout(timer);if(query.trim().length<2){hits=null;draw();return}timer=setTimeout(async()=>{await find();draw()},160)}}),view==="goals"&&!query&&S.items.length>5?pickList(t("f_slots"),[["",t("f_all")],...Object.keys(GLYPH).filter(k=>k!=="any").map(k=>[k,t("grp")[k]])],F.goal,v=>setF({goal:v})):null),h("div.scroll",null,list));
 }
 const plus=(id,on,name)=>h("button.btn.plus",{"aria-label":t(on?"onlist":"add")+": "+name,title:t(on?"onlist":"add"),"aria-pressed":!!on,onclick(){change(on?"remove":"add",[id])}},(()=>{const v=glyph("any");v.firstChild.setAttribute("d","M12 2.500l2.900 6.200 6.800.8-5 4.700 1.300 6.700-6-3.300-6 3.300 1.300-6.700-5-4.700 6.800-.8z");return v})());
 // what to say about an item in a list
@@ -240,6 +242,7 @@ function line(w){
   if(w.t==="quest")a=t("q",{x:a});
   if(w.t==="drop"){if(w.kind==="world")a=t("world");if(w.kind==="trash")a=t("trash");if(w.kind==="shared")a=t("shared")}
   if(w.reals)a+=", "+t("realsS",{n:w.reals});
+  if((w.reqs||[]).some(r=>r.k==="recipe"&&r.s==="miss"))a+=", "+t("r_miss");
   return a+(at&&at!==a?", "+at:"")+(w.chance?` (${pc(w.chance)})`:"");
 }
 function page(){
@@ -305,19 +308,21 @@ function item(i){
   const need=usable?(best.missing+i.reqs.filter(r=>r.s==="miss"&&!best.reqs.some(b=>b.k===r.k&&b.s==="miss"&&b.n>=r.n)).length):0;
   let head,lead="";
   if(i.state==="owned")head=t("ownedS");
-  else if(i.state==="unknown"){head=t("unknownS");lead=t("unknownL")}
+  else if(i.state==="unknown"){head=i.mat?t(i.how?"how_"+i.how:"how_none"):t("unknownS");lead=t(i.mat?i.how==="enchant"?"how_enchantL":"how_L":"unknownL")}
   else if(i.state==="closed")head=t("closedS",{x:N(best.closed)});
   else if(i.state==="blocked")head=t("blockedS");
   else if(!real())head=t("nochar");
   else if(need===0&&(best.quests||[]).filter(q=>q.s==="open"||q.s==="log").length>1)head=t("questsleft",{n:best.quests.filter(q=>q.s==="open"||q.s==="log").length});
+  else if(need===0&&best.t==="trade")head=t("tradehead");
+  else if(need===0&&best.open)head=best.open===1?t("unsure1"):t("unsuren",{n:best.open});
   else head=need===0?t("ready"):need===1?t("miss1"):t("missn",{n:need});
   if(usable&&i.state!=="owned")lead=t("best",{x:line(best)});
   const farmed=i.mat&&i.farm; // materials: the map comes first, and the drops are on it
-  if(farmed){head=i.need&&i.state!=="owned"?t("mt_need",{a:nf(i.owned),b:nf(i.need)}):real()&&i.owned?t("mt_have",{n:nf(i.owned)}):t("mt_head");lead=i.farm.zones.length>1?t("mt_lead"):""}
+  if(farmed){head=i.need&&i.state!=="owned"?t("mt_need",{a:nf(i.owned),b:nf(i.need)}):real()&&i.owned?t("mt_have",{n:nf(i.owned)}):t("mt_head");lead=i.farm.zones.length&&i.farm.zones.every(z=>z.spots.every(s=>s.kind==="skin"))?t("mt_skin"):i.farm.zones.length>1?t("mt_lead"):""}
   const ways=farmed?i.ways.filter(w=>w.t!=="drop"&&w.t!=="vendor"&&w.t!=="trade"):i.ways,rest=farmed?ways:ways.slice(usable?1:0);
   const sc=best&&best.dungeon?SCENE[best.dungeon.map]:({vendor:"camp",craft:"fire",quest:"forest",pvp:"keep"}[best&&best.t])||"ruins";
   return [hero(sc||"ruins",[h("div",null,h("div.who",null,h("span",{...hover(i.id),tabindex:0},ico(i.id,i.q,i.slot,"l")),h("div",null,h("h1",{class:"q"+i.q},N(i.name)),
-        h("p.sub",null,[i.mat?t("k_mat"):t("slot")[i.slot],kind===t("slot")[i.slot]?"":kind,i.il?t("ilvl",{n:i.il}):"",i.rl>1?t("lv",{x:i.rl}):"",i.bind&&i.bind<4?t("bind"+i.bind):""].filter(Boolean).join(", ")))),
+        h("p.sub",null,[i.kind?t("k_"+i.kind):t("slot")[i.slot],kind===t("slot")[i.slot]?"":kind,i.il?t("ilvl",{n:i.il}):"",i.rl>1?t("lv",{x:i.rl}):"",i.bind&&i.bind<4?t("bind"+i.bind):""].filter(Boolean).join(", ")))),
         h("div.acts",null,listBox(i),h("a",{href:`https://www.wowhead.com/${lang==="de"?"forever/de":"forever"}/item=${i.id}`,target:"_blank",rel:"noreferrer"},t("wowhead"))))]),
     h("h2.sum",null,head),lead?h("p.lead",null,lead):null,
     farmed?farm(i):null,
@@ -404,7 +409,7 @@ function goal(w,i){
   if(w.t==="vendor"){title=t("buy",{x});if(w.place)p.push([where(w.place)," ",pin(w.name,w.place)]);p.push(w.reals?t("reals",{n:w.reals}):w.price?t("price",{x:money(w.price)}):t("noprice"))}
   else if(w.t==="craft")title=t("craft",{x});
   else if(w.t==="pvp")title=t("pvpget");
-  else if(w.t==="trade"){title=t("trade");p.push(t("tradeS"))}
+  else if(w.t==="trade"){title=t("trade");p.push(t(w.kind==="maybe"?"tradeM":"tradeS"))}
   else{
     title=w.kind==="world"?t("world"):w.kind==="trash"?t("trash"):w.kind==="shared"?t("shared"):w.kind==="cont"?t("container",{x}):w.kind==="obj"||w.name.en==="The Vault"?t("loot",{x}):t("kill",{x});
     if(w.kind==="world"){if(w.lo)p.push(t("worldL",{a:w.lo,b:w.hi}));p.push(t("worldS"))}
@@ -458,7 +463,7 @@ function farm(i){
 }
 
 /* ---------------------------------------------------------------- whole list */
-const openItems=()=>S.items.filter(i=>(i.state==="ready"||i.state==="missing")&&(view!=="goals"||onLst(i)));
+const openItems=()=>S.items.filter(i=>["ready","missing","unsure"].includes(i.state)&&(view!=="goals"||onLst(i)));
 function places(){
   const m=new Map();
   for(const i of openItems()){
@@ -479,12 +484,12 @@ function listPage(){
       h("button.btn",{async onclick(e){const b=e.currentTarget;if(!b.sure){b.sure=1;b.textContent=t(l.length?"l_sure":"l_sure0",{x:t("goals")});return}if(await listOp("dellist",LST)){LST=null;await load()}}},t("l_del"))):null);
   if(!l.length)return [head,h("p.lead.gap",null,t("emptyS"))];
   const mt=l.filter(i=>i.mat);
-  return [head,h("div.panel",null,h("ul",null,order(l).map(i=>h("li.loot.lst",{class:"g"+i.q+(i.state==="owned"?" dim":"")},named(i,h("small",null,way(i))),h("span.st",{class:i.state==="ready"?"ok":i.state==="missing"?"miss":"note"},i.mat&&i.state!=="owned"||!real()&&(i.state==="ready"||i.state==="missing")?"":t("gs_"+i.state)),plus(i.id,true,N(i.name)))))),
+  return [head,h("div.panel",null,h("ul",null,order(l).map(i=>h("li.loot.lst",{class:"g"+i.q+(i.state==="owned"?" dim":"")},named(i,h("small",null,way(i))),h("span.st",{class:i.state==="ready"?"ok":i.state==="missing"?"miss":"note"},i.mat&&i.state!=="owned"||!real()&&["ready","missing","unsure"].includes(i.state)?"":t("gs_"+i.state)),plus(i.id,true,N(i.name)))))),
     todo(mt)];
 }
 function homePage(){
   const c=S.chars.find(x=>x.key===S.char),open=S.items.filter(i=>i.state!=="owned"),now=order(open.filter(i=>i.state==="ready"||i.mat)).slice(0,6);
-  const head=c?hero(c.faction==="Horde"?"camp":"keep",h("div.who",null,crest(c.class,"m"),h("div",null,h("h1",null,c.name),h("p.sub",null,`${t("cls")[c.class]}, ${t("lv",{x:c.level})}, ${c.realm}`),home&&home.here?h("p.big",null,t("h_here",{x:N(home.here)})):null)))
+  const head=c?hero(c.faction==="Horde"?"camp":"keep",h("div.who",null,crest(c.class,"m"),h("div",null,h("h1",null,c.name),h("p.sub",null,`${t("cls")[c.class]}, ${t("lv",{x:c.level})}, ${c.realm}. ${stand(c)}`),home&&home.here?h("p.big",null,t("h_here",{x:N(home.here)})):null)))
     :hero("snow",[h("h1",null,"GearCompass"),h("p.sub",null,t("h_sub"))]);
   const sec=(k,go2,label)=>h("h2.sec.more",null,h("span",null,t(k)),go2?h("button.linkish",{onclick:go2},label):null);
   const out=[head];

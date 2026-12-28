@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 type Char struct {
@@ -123,6 +124,7 @@ type Way struct {
 	Block   string    `json:"block,omitempty"` // why this can not work at all
 	Closed  *Name     `json:"closed,omitempty"`
 	Missing int       `json:"missing"`
+	Open    int       `json:"open,omitempty"` // conditions that can not be checked
 	score   float64
 }
 type ItemView struct {
@@ -148,10 +150,12 @@ type ItemView struct {
 	Added    int            `json:"added"`
 	List     string         `json:"list,omitempty"`
 	Need     int            `json:"need,omitempty"`
-	Mat      bool           `json:"mat,omitempty"` // a trade good
+	Mat      bool           `json:"mat,omitempty"`  // a trade good
+	Kind     string         `json:"kind,omitempty"` // mat, recipe, quest: what it is, if it can not be worn
+	How      string         `json:"how,omitempty"`  // enchant, fish, skin: how a trade good is made, if no place is known
 	Farm     *Farm          `json:"farm,omitempty"`
 	Zones    []Name         `json:"zones,omitempty"`
-	State    string         `json:"state"` // owned, ready, missing, closed, blocked, unknown
+	State    string         `json:"state"` // owned, ready, missing, unsure, closed, blocked, unknown
 	MapHints []int          `json:"maps,omitempty"`
 }
 
@@ -714,13 +718,28 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 			}
 		}
 	}
-	if depth == 0 && bind != 1 && bind != 4 && len(out) > 0 {
-		out = append(out, Way{T: "trade", Reqs: []Req{}})
+	k := strconv.Itoa(item)
+	if depth == 0 && bind != 1 && bind != 4 && len(out) > 0 && (d.g.Items[k] != nil || d.g.Ritems[k] != nil || d.g.Materials[k] != nil) {
+		w := Way{T: "trade", Reqs: []Req{}}
+		if bind != 2 {
+			w.Kind = "maybe" // the data does not say whether it can be traded
+		}
+		out = append(out, w)
 	}
 	for i := range out {
 		out[i].rate(c)
 		if seenLive && out[i].T == "drop" && out[i].Conf == "classic" && out[i].Kind != "old" {
 			out[i].score += 40
+		}
+	}
+	// what the character's own profession makes comes before buying it: that way the page shows what is still missing
+	for i := range out {
+		if w := &out[i]; w.T == "craft" && c != nil && !w.Order && w.Block == "" {
+			for j := range out {
+				if out[j].T == "trade" {
+					out[j].score = math.Max(out[j].score, w.score+1)
+				}
+			}
 		}
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].score < out[b].score })
@@ -751,6 +770,12 @@ func (d *DB) mat(c *Char, id, need int) Mat {
 func (w *Way) rate(c *Char) {
 	s := map[string]float64{"vendor": 2, "quest": 6, "craft": 9, "drop": 10, "pvp": 80, "trade": 38}[w.T]
 	for _, r := range w.Reqs {
+		if c != nil && r.S == "unknown" {
+			w.Open++
+			if r.K == "rep" {
+				s += 10
+			}
+		}
 		if r.S != "miss" {
 			continue
 		}
@@ -792,6 +817,11 @@ func (w *Way) rate(c *Char) {
 	}
 	if w.Reals > 0 {
 		s += 10
+	} else if w.T == "vendor" && w.Price == 0 { // he wants something the data does not name
+		s += 6
+		if c != nil {
+			w.Open++
+		}
 	}
 	if w.Order {
 		s += 12
@@ -881,12 +911,20 @@ func (d *DB) view(c *Char, id int) *ItemView {
 		}
 	}
 	if g == nil {
-		v.Mat = d.g.Ritems[strconv.Itoa(id)] == nil
-		if m := d.g.Materials[strconv.Itoa(id)]; m != nil && m.Q > 0 {
-			v.Q = m.Q
-		}
-		if v.Mat {
+		k := strconv.Itoa(id)
+		if m := d.g.Materials[k]; m != nil {
+			v.Mat, v.Kind = true, "mat"
+			if m.Q > 0 {
+				v.Q = m.Q
+			}
 			v.Zones = d.farmZones(c, id)
+			if len(v.Zones) == 0 && len(d.crafted[id]) == 0 {
+				v.How = d.how(id)
+			}
+		} else if d.g.Ritems[k] != nil {
+			v.Kind = "recipe"
+		} else if d.q.Items[k] != nil {
+			v.Kind = "quest"
 		}
 	}
 	switch {
@@ -900,10 +938,27 @@ func (d *DB) view(c *Char, id int) *ItemView {
 		v.State = "blocked"
 	case v.Ways[0].Missing > 0 || c != nil && hasMiss(v.Reqs):
 		v.State = "missing"
+	case v.Ways[0].Open > 0:
+		v.State = "unsure"
 	default:
 		v.State = "ready"
 	}
 	return v
+}
+
+// how: enchanting materials, fish and leather say what they are by their picture or name. The data has no places for these.
+func (d *DB) how(id int) string {
+	m := d.g.Materials[strconv.Itoa(id)]
+	ic := d.de.Icons[strconv.Itoa(m.Ic)]
+	switch {
+	case strings.HasPrefix(ic, "inv_enchant_"):
+		return "enchant"
+	case strings.HasPrefix(m.N, "Raw ") || strings.HasPrefix(m.N, "Large Raw ") || strings.HasPrefix(ic, "inv_misc_fish_"):
+		return "fish"
+	case strings.HasSuffix(m.N, "Leather") || strings.HasSuffix(m.N, "Hide") || strings.HasSuffix(m.N, "scale") || strings.HasSuffix(m.N, "Scale") || m.N == "Scale of Onyxia":
+		return "skin"
+	}
+	return ""
 }
 
 func (v *ItemView) onList(e Entry) {
