@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(HERE); OUT=sys.argv[2]; LANG=sys.argv[3] if len(sys.argv)>3 else 'de'
 src=open(HERE+'/e2e.py',encoding='utf-8').read(); src=src[:src.index("names=[i['key'] for i in get('instances")]
 g={'__file__':HERE+'/e2e.py'}; exec(compile(src,'e2e.py','exec'),g); g['p'].kill()
-Z=2; MED=ROOT+'/addon/GearCompass/media/'; LAYER={'BACKGROUND':0,'BORDER':1,'ARTWORK':2,'OVERLAY':3}
+Z=2; MED=ROOT+'/addon/GearCompass/media/'; LAYER={'BACKGROUND':0,'BORDER':1,'ARTWORK':2,'OVERLAY':3,'HIGHLIGHT':4}; HOVER=None
 FR={'TOP':(.5,1),'BOTTOM':(.5,0),'LEFT':(0,.5),'RIGHT':(1,.5),'CENTER':(.5,.5),'TOPLEFT':(0,1),'TOPRIGHT':(1,1),'BOTTOMLEFT':(0,0),'BOTTOMRIGHT':(1,0)}
 warn=[]; pics={}; fonts={}
 def L_(t): return [t[i] for i in range(1,(t['n'] or len(t))+1)] if t is not None else []
@@ -25,14 +25,17 @@ def runs(t,c):
         elif m: out.append((m,col))
     return out
 def wrapped(o,w):
-    f,_=font(o); t=plain(o.text)
-    if not (o.set['SetWordWrap'] and o.set['SetWordWrap'][1]) or not w: return [t]
-    ls=['']
-    for x in t.split():
-        n=(ls[-1]+' '+x).strip()
-        if f.getlength(n)/Z>w and ls[-1]: ls.append(x)
-        else: ls[-1]=n
-    return ls
+    """lines as the game breaks them, colors still in it where a line fits as it is"""
+    f,_=font(o); out=[]
+    for t in str(o.text).split('\n'):
+        if not (o.set['SetWordWrap'] and o.set['SetWordWrap'][1]) or not w or f.getlength(plain(t))/Z<=w: out.append(t); continue
+        ls=['']
+        for x in plain(t).split():
+            n=(ls[-1]+' '+x).strip()
+            if f.getlength(n)/Z>w and ls[-1]: ls.append(x)
+            else: ls[-1]=n
+        out+=ls
+    return out
 def lh(o): f,_=font(o); return sum(f.getmetrics())/Z
 def rect(o,seen=()):
     """left, bottom, right, top; y points up as in the game"""
@@ -54,6 +57,8 @@ def rect(o,seen=()):
         ks=sorted(P)
         if len(ks)>=2: return P[ks[0]],P[ks[-1]],(P[ks[-1]]-P[ks[0]])/(ks[-1]-ks[0]),ks[0]
         return P[ks[0]],None,size,ks[0]
+    if o.parent and o.parent.kind=='ScrollFrame' and o.parent.at: Y={k:v+o.parent.at for k,v in Y.items()}
+    if not X and o.parent and o.parent.kind=='ScrollFrame': X,Y={0:rect(o.parent)[0]},{1:rect(o.parent)[3]+(o.parent.at or 0)}
     if not X: return (0,0,0,0)
     def fin(P,size):
         a,b,n,k0=span(P,size); return a-k0*n,a-k0*n+n
@@ -80,7 +85,7 @@ def draw(root,size,off,back):
         lvl=o.set['SetFrameLevel'][1] if o.set['SetFrameLevel'] else lvl
         for c in list(o.kids.values()):
             if c.kind in('Texture','FontString'):
-                if c.shown and c.layer!='HIGHLIGHT': items.append(((lvl,LAYER[c.layer],c.sub,c.kind=='FontString',c.nr),c,clip))
+                if c.shown and (c.layer!='HIGHLIGHT' or HOVER and o.nr==HOVER.nr): items.append(((lvl,LAYER[c.layer],c.sub,c.kind=='FontString',c.nr),c,clip))
             else:
                 sc=clip
                 if o.kind=='ScrollFrame': sc=rect(o)
@@ -92,9 +97,9 @@ def draw(root,size,off,back):
             if not o.text: continue
             f,c=font(o); ls=wrapped(o,w/Z); al=(o.set['SetJustifyH'] or {1:'CENTER'})[1]; asc=sum(f.getmetrics()); y=b[1]+(h-asc*len(ls))/2; d=ImageDraw.Draw(lay)
             for l in ls:
-                rs=runs(o.text,c) if len(ls)==1 else [(l,c)]; tot=sum(f.getlength(t) for t,_ in rs)
+                rs=runs(l,c); tot=sum(f.getlength(t) for t,_ in rs)
                 if tot>w+2:
-                    cut.append(plain(o.text)); keep=w-f.getlength('...'); n=[]
+                    cut.append(plain(l)); keep=w-f.getlength('...'); n=[]
                     for t,q in rs:
                         while t and f.getlength(t)>keep: t=t[:-1]
                         keep-=f.getlength(t); n.append((t,q))
@@ -115,6 +120,11 @@ def draw(root,size,off,back):
                 c=o.set['SetTexCoord']
                 if c: s=s.crop((round(c[1]*s.width),round(c[3]*s.height),round(c[2]*s.width),round(c[4]*s.height)))
                 s=s.resize((w,h),Image.LANCZOS)
+            elif o.face: # the face of a boss, only the game has it
+                s=Image.new('RGBA',(w,h)); d=ImageDraw.Draw(s); d.ellipse((0,0,w-1,h-1),fill=(70,52,40,255)); f=ImageFont.truetype(MED+'bold.ttf',int(h*.6)); d.text((w/2,h/2),'?',font=f,anchor='mm',fill=(190,150,90,255))
+            elif t and t[1] in ART: # picture of a dungeon: the painted one of the app stands in
+                s=Image.open(ROOT+'/web/art/'+ART[t[1]]+'.jpg').convert('RGBA'); c=o.set['SetTexCoord']
+                k=w/h; W2=min(s.width,round(s.height*k)); H2=min(s.height,round(s.width/k)); x0=s.width-W2; s=s.crop((x0,(s.height-H2)//2,x0+W2,(s.height-H2)//2+H2)).resize((w,h),Image.LANCZOS)
             elif t: # item icon, only the game has it
                 s=Image.new('RGBA',(w,h),(52,46,38,255)); d=ImageDraw.Draw(s); f=ImageFont.truetype(MED+'bold.ttf',int(h*.6)); d.text((w/2,h/2),'?',font=f,anchor='mm',fill=(150,125,75,255))
             else: continue
@@ -122,6 +132,9 @@ def draw(root,size,off,back):
         if cl: m=Image.new('L',im.size,0); ImageDraw.Draw(m).rectangle((cl[0],cl[1],cl[2]-1,cl[3]-1),fill=255); lay.putalpha(Image.composite(lay.getchannel('A'),Image.new('L',im.size,0),m))
         im.alpha_composite(lay)
     return im
+import gzip
+_sc=dict(re.findall(r'(\d+):"(\w+)"',re.search(r'const SCENE=\{(.*?)\};',open(ROOT+'/web/app.js',encoding='utf-8').read(),re.S)[1])); _in=json.load(gzip.open(ROOT+'/data/loot.json.gz'))['instances']; _g=json.load(gzip.open(ROOT+'/data/guide.json.gz'))['inst']
+ART={_g[i['name']]['load']:_sc.get(str(i['map']),'keep') for i in _in}
 back=Image.new('RGBA',(8,8),(38,42,40,255)); R={}; cut=[]
 LUA,ns=g['client'](open(g['sv'],encoding='utf-8').read()); G=LUA.globals()
 def shot(name,root,m=14):
@@ -129,6 +142,7 @@ def shot(name,root,m=14):
 if LANG=='en': G.GearCompassDB.lang='en'
 LUA.execute('SlashCmdList.GEARCOMPASS("")'); W=G.GearCompassFrame; shot('goals',W)
 row=lambda t:next(k for f in W.kids.values() if f.kind=='ScrollFrame' for c in f.kids.values() for k in c.kids.values() if k.shown and k.name and k.name.text and t in k.name.text)
+bar=next(k for k in W.kids.values() if k.kind=='ScrollFrame'); bar.to(bar,99999); shot('goals2',W); bar.to(bar,0)
 LUA.execute('GearCompassSearch:SetText("sch")'); shot('search',W); LUA.execute('GearCompassSearch:SetText("")')
 ns.newList('Pre-Raid'); ns.newList('Mats Schneiderei'); ns.add(14256,True,'Mats Schneiderei'); ns.refresh()
 for b in list(W.kids.values()):
@@ -138,6 +152,10 @@ ns.openDungeon(); shot('choice',W)
 LUA.execute('N0=0; SIM.zone="x"; SIM.map=329; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS()')
 bn=[k for k in G.UIParent.kids.values() if k.kind=='Button' and k.shown]; [shot('banner',b) for b in bn[-1:]]
 ns.openDungeon(); shot('dungeon',W)
+rowsOf=lambda: [k for f in W.kids.values() if f.kind=='ScrollFrame' for c in f.kids.values() for k in c.kids.values() if k.shown and k.hl]
+rs=[k for k in rowsOf() if k.id]; rs[2].scripts.OnClick(rs[2],'LeftButton'); G.SIM.over=rs[1]; rs[1].scripts.OnClick(rs[1],'LeftButton'); shot('hover',W); G.SIM.over=None; rs[1].scripts.OnClick(rs[1],'LeftButton'); rs[1].scripts.OnLeave(rs[1])
+hd=next(k for k in rowsOf() if k.look); hd.scripts.OnEnter(hd); bf=next((k for k in W.kids.values() if k.model),None); shot('boss',bf); hd.scripts.OnLeave(hd)
+LUA.execute('SIM.rolls={[7]=12966}; GroupLootFrame1.shown=true; GroupLootFrame1.rollID=7'); ns.add(12966,True); LUA.execute('SIM_FIRE("START_LOOT_ROLL",7,60000); SIM_RUNTIMERS()'); al=[k for k in G.UIParent.kids.values() if k.kind=='Button' and k.shown and k.arrow]; shot('alert',al[0],30); LUA.execute('SIM_FIRE("CANCEL_LOOT_ROLL",7)')
 LUA.execute('SIM.sets={{name="Resto",icon=136052,items={[1]=13404,[16]=2244}},{name="enhance",icon=136055,on=true,items=SIM.equip}}; SIM_FIRE("EQUIPMENT_SETS_CHANGED"); SIM_RUNTIMERS()'); ns.openDungeon()
 sb=next(b for b in W.kids.values() if b.kind=='Button' and b.label and 'enhance' in str(b.label.text)); sb.scripts.OnClick(sb); shot('sets',W); sb.scripts.OnClick(sb)
 for lo in list(ns.loadouts().values()): # every dungeon, every set
@@ -150,8 +168,9 @@ for lo in list(ns.loadouts().values()): # every dungeon, every set
             if not o.shown: continue
             stack+=list(o.kids.values())
             if o.kind=='FontString' and o.text:
-                r=rect(o); need=font(o)[0].getlength(plain(o.text))/Z
-                if need>r[2]-r[0]+1 and len(wrapped(o,r[2]-r[0]))==1: cut.append(plain(o.text))
+                r=rect(o)
+                for l in wrapped(o,r[2]-r[0]):
+                    if font(o)[0].getlength(plain(l))/Z>r[2]-r[0]+1: cut.append(plain(l))
 LUA.execute('SIM.zone="x"; SIM.map=329')
 LUA.execute('local l=GearCompassDB.chars; for _,c in pairs(l) do c.list={} end'); ns.toggle(); ns.toggle()
 def click(txt):

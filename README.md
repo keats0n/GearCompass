@@ -21,10 +21,20 @@ Neue Itemdaten holt sie ohne Klick. Fehlende deutsche Namen lädt sie von Wowhea
 - Unter „Dungeon“ wählst du, für welches deiner Gearsets die Upgrades gelten. Ohne Auswahl zählt, was du trägst.
 - Beim Betreten eines Dungeons oder Raids zeigt ein Hinweis die besten Upgrades.
 - Strg+Alt+Klick auf ein Item setzt es auf deine Liste.
-- Klick auf ein Item im Fenster: andere Liste wählen, bei Mats auch die Menge.
+- Der Stern neben einem Item setzt es auf die Liste und nimmt es wieder herunter. Rechtsklick: andere Liste wählen, bei Mats auch die Menge.
+- Droppt etwas von deiner Liste, erscheint ein Banner neben dem Würfel- oder Lootfenster. Was du bekommst, wird abgehakt. `/gc test` zeigt, wie das aussieht.
 - `/gc add <Name, ID oder Link>`, `/gc sync`, `/gc lang de` oder `en`
 
 WoW schreibt Addon-Daten nur bei `/reload` oder beim Ausloggen auf die Festplatte. Deshalb lädt „Mit App abgleichen“ das Interface neu. Was die App daraus berechnet, zum Beispiel deine Upgrades je Dungeon, kommt oft erst beim nächsten Abgleich ins Spiel.
+
+## Live-Karte
+
+Unter „Live“ zeigt die App den Dungeon, in dem du bist: Karte, Route, Bosse, deine Position und den möglichen Loot. „Eigenes Fenster“ öffnet sie für den zweiten Bildschirm.
+
+- Ohne weiteres Zutun liest die App das Kampflog. Das schreibt WoW in Schüben, also mit einer halben bis zwei Minuten Verzögerung.
+- Mit der Live-Verbindung geht es sofort. Das Addon zeichnet dafür eine kleine Leiste aus grauen Pixeln in die linke obere Ecke des Spiels, und die App liest diese Ecke vom Bildschirm ab. Sie liest keinen Speicher aus und schickt nichts ans Spiel. WoW muss im Fenstermodus oder im randlosen Vollbild laufen, und die Ecke muss frei sein.
+- Wo genau du in einem Dungeon stehst, gibt WoW an Addons nicht heraus. Live kennt die App deshalb den Raum, den genauen Punkt liefert das Kampflog nach.
+- Karten und Dungeonbilder kommen aus deinen eigenen Spieldateien, die App liest sie nur.
 
 ## BiS-Listen
 
@@ -51,6 +61,8 @@ Einstellungen liegen unter `%AppData%\GearCompass`.
 Windows warns on first start because the file is not signed: “More info”, then “Run anyway”.
 WoW only writes addon data to disk on `/reload` or logout, which is why syncing reloads the interface.
 
+The live page shows the map of the dungeon you are in, with route, bosses, position and possible loot. It follows the combat log, which WoW writes half a minute to two minutes behind. With the live link the addon draws a small strip of grey pixels in the upper left corner of the game and the app reads that corner of the screen; it reads no memory and sends nothing to the game. This needs windowed or borderless mode. WoW does not tell addons where exactly you stand inside a dungeon, so live the app knows the room, and the exact spot follows from the log. Maps and dungeon pictures come from your own game files.
+
 The app looks for new versions every hour; one click replaces app and addon. Item data updates by itself.
 
 ## Publish a new version
@@ -61,7 +73,7 @@ The workflow tests, builds and publishes it. Every running app then offers the u
 ## Build from source
 
 Go 1.24 or newer, no other packages: `go build -ldflags "-H windowsgui" -o GearCompass.exe .`
-Tests: `go test .`, `python tests/e2e.py <binary>` (needs `lupa`) and `python tests/update.py`. `tools/prep.py` rebuilds the data snapshot.
+Tests: `go test .`, `python tests/e2e.py <binary>` (needs `lupa`), `python tests/ui.py` (needs Playwright and a running app) and `python tests/update.py`. `tools/prep.py` rebuilds the data snapshot, `tools/guide.py` the dungeon guides and quest texts.
 
 ## Licence and data
 
@@ -74,6 +86,10 @@ GPL-3.0, see LICENSE. Data:
 - Talent trees, best in slot lists, tier 0.5 and Undermine Reals: ForeverTrackerPlus (GPL-3.0), https://github.com/imfleek/ForeverTrackerPlus
 - Where materials and recipes drop: forever-db (GPL-3.0; merges QuestieDB, VMaNGOS, cMaNGOS, AllTheThings, pfQuest and Drop Tables by the Drop Tables contributors, CC BY-SA 4.0), https://github.com/Woulve/forever-db
 - QuestieDB, places, German names and quest requirements (GPL-3.0 terms): https://github.com/Questie/QuestieDB
+- Dungeon routes, rooms, places of the bosses and how the maps fit together: Forever Dungeon Routes (GPL-3.0), https://github.com/checkov23/foreverdungeonroutes
+- Quest texts, German names and the models of creatures: cMaNGOS classic-db (GPL-3.0), https://github.com/cmangos/classic-db
+- Reading the game's archives (`casc.go`) follows OBS Forever Dungeon Live Map (GPL-3.0), https://github.com/catubba/obs-forever-dungeon-live-map
+- Pictures of creatures and zone maps: Wowhead, fetched when they are shown and kept on disk
 - Data: Danpiel's LibForeverLoot, LibForeverFactions, LibForeverProfessions and LibForeverQuests (MIT), built from World of Warcraft: Forever's game data (names and game content (c) Blizzard Entertainment), EG Link data by Efficient Games (https://efficient.games, CC BY 4.0, changed: combined, filtered, rounded) and AllTheThings (MIT).
 
 Not affiliated with or endorsed by Blizzard Entertainment.

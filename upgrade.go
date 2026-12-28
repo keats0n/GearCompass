@@ -351,7 +351,7 @@ type Gain struct {
 }
 
 func (r *Rater) gain(id int) (Gain, bool) {
-	if r == nil || !r.usable(id) || r.c.has(id) {
+	if r == nil || !r.usable(id) || r.c.has(id) || r.c.List[id].G > 0 { // received counts as had, wherever it is now
 		return Gain{}, false
 	}
 	inv, x := r.d.g.Items[strconv.Itoa(id)].S, r.val(id)
@@ -388,6 +388,38 @@ func (r *Rater) gain(id int) (Gain, bool) {
 	return g, g.V > 0
 }
 
+// ownName is the name of something the character has; with a random ending it is what the game says.
+func (c *Char) ownName(d *DB, id int) Name {
+	if c != nil && c.Names[id] != "" {
+		return Name{c.Names[id], c.Names[id]}
+	}
+	return d.itemName(id)
+}
+
+// areaName is the name of a zone, also of those without a map.
+func (d *DB) areaName(id int) Name {
+	if n, ok := d.zoneName[id]; ok {
+		return n
+	}
+	if z := d.q.Zones[strconv.Itoa(id)]; z != nil {
+		return nm(z.Name, z.Names["deDE"])
+	}
+	return Name{}
+}
+
+// look is the model of a boss, 0 if nobody knows.
+func (b *fBoss) look() int {
+	if b.Portrait != 0 {
+		return b.Portrait
+	}
+	for _, c := range b.Creatures {
+		if n := guide().Look[strconv.Itoa(c)]; n != 0 {
+			return n
+		}
+	}
+	return 0
+}
+
 func (c *Char) has(id int) bool { return c.Worn()[id]+c.Bag[id]+c.Bank[id] > 0 }
 
 // top lists the owned items for a slot, best first; two of the same ring count twice.
@@ -421,6 +453,8 @@ type LootItem struct {
 }
 type LootBoss struct {
 	Name  Name       `json:"name"`
+	Enc   int        `json:"enc,omitempty"`
+	Look  int        `json:"look,omitempty"`
 	Kind  string     `json:"kind"`
 	Seen  int        `json:"seen"`
 	Items []LootItem `json:"items"`
@@ -441,10 +475,12 @@ type InstView struct {
 }
 type InstSum struct {
 	Dungeon
-	Key   string `json:"key"`
-	Ups   int    `json:"ups"`
-	Goals int    `json:"goals"`
-	Fit   int    `json:"fit"` // 0 fits the level, 1 too low, 2 too high
+	Key    string     `json:"key"`
+	Ups    int        `json:"ups"`
+	Goals  int        `json:"goals"`
+	Fit    int        `json:"fit"`           // 0 fits the level, 1 too low, 2 too high
+	Top    []LootItem `json:"top,omitempty"` // the best of it, for the card
+	Bosses int        `json:"bosses"`
 }
 
 func (d *DB) instance(key string) *fInst {
@@ -489,16 +525,16 @@ func (d *DB) lootItem(r *Rater, c *Char, id int, chance float64) (LootItem, bool
 	}
 	if c != nil {
 		_, on := c.List[id]
-		x.Goal = on && !c.has(id)
+		x.Goal = on && !c.has(id) && c.List[id].G == 0
 	}
 	if gn, ok := r.gain(id); ok {
 		x.Gain = &gn
 		if gn.Over != 0 {
-			n := d.itemName(gn.Over)
+			n := c.ownName(d, gn.Over)
 			x.Over = &n
 		}
 		if gn.Beaten != 0 {
-			n := d.itemName(gn.Beaten)
+			n := c.ownName(d, gn.Beaten)
 			x.Beaten = &n
 		}
 	}
@@ -518,8 +554,9 @@ func sortLoot(l []LootItem) {
 	sort.SliceStable(l, func(a, b int) bool { return g(l[a]) > g(l[b]) })
 }
 
-func (d *DB) instView(c *Char, r *Rater, in *fInst) *InstView {
-	v := &InstView{Dungeon: *dungeonOf(in, -1), Key: in.Name, Reqs: []Req{}, Bosses: []LootBoss{}, Quests: []LootQuest{}}
+// instView: with all, also what is of no use to the character, for the live page.
+func (d *DB) instView(c *Char, r *Rater, in *fInst, all bool) *InstView {
+	v := &InstView{Dungeon: *d.dungeonOf(in, -1), Key: in.Name, Reqs: []Req{}, Bosses: []LootBoss{}, Quests: []LootQuest{}}
 	if r != nil {
 		v.Unit = r.Unit
 	}
@@ -536,9 +573,9 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst) *InstView {
 	seen := map[int]bool{}
 	for bi, b := range in.Bosses {
 		d.missingBoss(b)
-		x := LootBoss{Name: nm(b.Name, b.Names["deDE"]), Kind: b.Kind, Seen: b.Seen, Items: []LootItem{}}
+		x := LootBoss{Name: nm(b.Name, b.Names["deDE"]), Enc: b.Encounter, Look: b.look(), Kind: b.Kind, Seen: b.Seen, Items: []LootItem{}}
 		for _, l := range d.bossLoot[instRef{in, bi}] {
-			if i, ok := d.lootItem(r, c, l.id, l.chance); ok {
+			if i, ok := d.lootItem(r, c, l.id, l.chance); ok || all && i.ID != 0 {
 				i.Token = l.token
 				x.Items = append(x.Items, i)
 				if i.Gain != nil && i.Beaten == nil && !seen[l.id] {
@@ -580,7 +617,7 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst) *InstView {
 func (d *DB) instList(c *Char, r *Rater) []InstSum {
 	out := []InstSum{}
 	for _, in := range d.l.Instances {
-		s := InstSum{Dungeon: *dungeonOf(in, -1), Key: in.Name}
+		s := InstSum{Dungeon: *d.dungeonOf(in, -1), Key: in.Name}
 		if c != nil && c.Level > 0 {
 			if c.Level < in.Min {
 				s.Fit = 2
@@ -599,14 +636,29 @@ func (d *DB) instList(c *Char, r *Rater) []InstSum {
 				ids[it] = true
 			}
 		}
+		best := map[int]float64{}
 		for id := range ids {
 			if g, ok := r.gain(id); ok && g.Beaten == 0 {
 				s.Ups++
+				best[id] = g.V
 			}
 			if c != nil && !c.has(id) {
-				if _, on := c.List[id]; on {
+				if e, on := c.List[id]; on && e.G == 0 {
 					s.Goals++
 				}
+			}
+		}
+		l := sortedKeys(best)
+		sort.SliceStable(l, func(i, j int) bool { return best[l[i]] > best[l[j]] })
+		for i, id := range l {
+			if i < 4 {
+				x, _ := d.lootItem(r, c, id, 0)
+				s.Top = append(s.Top, x)
+			}
+		}
+		for _, b := range in.Bosses {
+			if b.Kind == "boss" {
+				s.Bosses++
 			}
 		}
 		out = append(out, s)
@@ -677,7 +729,7 @@ func (d *DB) character(r *Rater, look map[int]gMat) []SlotView {
 			v.V = round(r.val(v.ID).off)
 		}
 		if v.ID != 0 {
-			n := d.itemName(v.ID)
+			n := r.c.ownName(d, v.ID)
 			v.Name = &n
 			if g := d.g.Items[strconv.Itoa(v.ID)]; g != nil {
 				v.Q, v.IL = g.Q, g.IL
@@ -695,7 +747,7 @@ func (d *DB) character(r *Rater, look map[int]gMat) []SlotView {
 				Q    int     `json:"q"`
 				Bank bool    `json:"bank"`
 				V    float64 `json:"v"`
-			}{id, d.itemName(id), d.g.Items[strconv.Itoa(id)].Q, r.c.Bag[id] == 0 && r.c.Bank[id] > 0, round(val[s])}
+			}{id, r.c.ownName(d, id), d.g.Items[strconv.Itoa(id)].Q, r.c.Bag[id] == 0 && r.c.Bank[id] > 0, round(val[s])}
 		}
 		out = append(out, v)
 	}
@@ -763,13 +815,21 @@ func (d *DB) indexLua() []byte {
 	return b.Bytes()
 }
 
+// what a random ending can add; the addon reads the same (SUFFIX in Core.lua)
+var suffixStats = []string{"str", "agi", "sta", "int", "spi", "ap", "rap", "sp", "heal", "mp5", "hp5", "sp_arcane", "sp_fire", "sp_frost", "sp_holy", "sp_nature", "sp_shadow"}
+
 // dataLua: loot of every instance, and what each item is worth for the specializations of the synced characters.
 func (d *DB) dataLua(chars map[string]*Char, loadouts func(*Char) []*Loadout) []byte {
 	var b bytes.Buffer
 	q := luaQuote
 	b.WriteString("-- Written by the GearCompass app. Do not edit.\nGearCompass_Data = {\ninst = {\n")
 	for _, in := range d.l.Instances {
-		fmt.Fprintf(&b, "{ map = %d, en = %s, de = %s, min = %d, max = %d, raid = %t, b = {\n", in.Map, q(in.Name), q(nm(in.Name, in.Names["deDE"]).De), in.Min, in.Max, in.Kind == "raid")
+		fmt.Fprintf(&b, "{ map = %d, en = %s, de = %s, min = %d, max = %d, raid = %t,", in.Map, q(in.Name), q(nm(in.Name, in.Names["deDE"]).De), in.Min, in.Max, in.Kind == "raid")
+		if g := guide().Inst[in.Name]; g != nil {
+			z := d.areaName(g.Zone)
+			fmt.Fprintf(&b, " art = %d, wide = %t, z = %s, zd = %s,", g.Load, g.Load > 1e6, q(z.En), q(z.De))
+		}
+		b.WriteString(" b = {\n")
 		for bi, x := range in.Bosses {
 			var l []string
 			for _, e := range d.bossLoot[instRef{in, bi}] {
@@ -778,7 +838,7 @@ func (d *DB) dataLua(chars map[string]*Char, loadouts func(*Char) []*Loadout) []
 				}
 			}
 			if len(l) > 0 {
-				fmt.Fprintf(&b, " { en = %s, de = %s, k = %s, %s },\n", q(x.Name), q(nm(x.Name, x.Names["deDE"]).De), q(x.Kind), strings.Join(l, ","))
+				fmt.Fprintf(&b, " { en = %s, de = %s, k = %s, look = %d, %s },\n", q(x.Name), q(nm(x.Name, x.Names["deDE"]).De), q(x.Kind), x.look(), strings.Join(l, ","))
 			}
 		}
 		b.WriteString("}, q = {\n")
@@ -827,7 +887,7 @@ func (d *DB) dataLua(chars map[string]*Char, loadouts func(*Char) []*Loadout) []
 				fmt.Fprintf(&b, " [%s] = true,", q(h))
 			}
 			b.WriteString(" }, w = {")
-			for _, s := range []string{"str", "agi", "sta", "int", "spi", "ap", "sp", "heal"} {
+			for _, s := range suffixStats {
 				if r.w[s] != 0 {
 					fmt.Fprintf(&b, " %s = %g,", s, r.w[s])
 				}

@@ -10,7 +10,7 @@ local T = {
     wanted = "On your GearCompass list", noresult = "No item found.", add = "Add", have = "owned",
     openprof = "Open your profession windows once so the app knows your recipes.",
     here = "On your list and found here: %d", noapp = "The PC app has not sent details yet. Click “%s”.",
-    amount = "Amount", onlist = "List", editTip = "Click: change list or amount", addTip = "Click: put on your list", moved = "%s is now on “%s”.", combat = "Not possible in combat.",
+    amount = "Amount", onlist = "List", editTip = "Click: change list or amount", addTip = "Click: put on your list", offTip = "Click: take off your list. Right-click: other list", putOn = "Put on list", isOn = "On your list", moved = "%s is now on “%s”.", combat = "Not possible in combat.",
     help = "/gc – open list   /gc add <item>   /gc sync   /gc lang de|en",
     minimap = "Click: open or close GearCompass", minisync = "Right-click: sync with app", worn = "Worn gear", newset = "sync first", set = "Set: %s", geared = "Your gear differs from what the app knows. Click “%s”.",
     goals = "To Get", all = "All lists", newlist = "New list, then Enter", dungeon = "Dungeon", upgrades = "%d upgrades in %s", oneIn = "1 upgrade in %s", showall = "Click to see all of them",
@@ -23,7 +23,11 @@ local T = {
     ap = "attack power", sp = "spell power", heal = "healing", pt = "points", spec = "Rated for %s", unknownItem = "Item %d",
     mygoals = "All lists", nItems = "%d items", oneItem = "1 item", nHave = "%d of them owned", dungeons = "Dungeons and raids", goal = "on your list",
     nFor = "%d upgrades for %s", oneFor = "1 upgrade for %s", rated = "Specialization: %s", relaunch = "Start WoW again once to load the new look.",
-    pending = "Unsent changes. Click “%s”.",
+    pending = "Unsent changes. Click “%s”.", livestate = "Live link to the app is on.",
+    liveOn = "Live link on: changes reach the app right away.",
+    drops = "On your To Get list", got = "Got it, ticked off your list", gotHead = "Received", clear = "Take off list", clearTip = "Takes everything you have received off the list.", other = "Elsewhere", unknown = "Source arrives with the next sync",
+    sortUps = "most upgrades", sortLevel = "level", sortName = "name", sort = "Sort: %s", noup = "no upgrades", upN = "%d upgrades", up1 = "1 upgrade", lv = "Level %d–%d", lv1 = "Level %d", raid = "Raid", inset = "In your set %s", have2 = "received", onN = "%d on your list",
+    test = "Example", profession = "Professions", vendors = "Vendors", world = "World drops and auction house", pvp = "PvP", hoverBoss = "Point at a boss to see it.",
   },
   deDE = {
     title = "GearCompass", search = "Item suchen oder Umschalt-Klick",
@@ -33,7 +37,7 @@ local T = {
     wanted = "Auf deiner GearCompass-Liste", noresult = "Kein Item gefunden.", add = "Hinzufügen", have = "hast du",
     openprof = "Öffne einmal deine Berufsfenster, damit die App deine Rezepte kennt.",
     here = "Von deiner Liste gibt es hier: %d", noapp = "Die PC-App hat noch keine Details geschickt. Klicke auf „%s“.",
-    amount = "Menge", onlist = "Liste", editTip = "Klick: Liste oder Menge ändern", addTip = "Klick: auf deine Liste setzen", moved = "%s steht jetzt auf „%s“.", combat = "Im Kampf nicht möglich.",
+    amount = "Menge", onlist = "Liste", editTip = "Klick: Liste oder Menge ändern", addTip = "Klick: auf deine Liste setzen", offTip = "Klick: von der Liste nehmen. Rechtsklick: andere Liste", putOn = "Auf die Liste", isOn = "Auf deiner Liste", moved = "%s steht jetzt auf „%s“.", combat = "Im Kampf nicht möglich.",
     help = "/gc – Liste öffnen   /gc add <Item>   /gc sync   /gc lang de|en",
     minimap = "Klick: GearCompass öffnen oder schließen", minisync = "Rechtsklick: mit App abgleichen", worn = "Angelegt", newset = "erst abgleichen", set = "Set: %s", geared = "Deine Ausrüstung ist anders als in der App. Klicke auf „%s“.",
     goals = "To Get", all = "Alle Listen", newlist = "Neue Liste, dann Enter", dungeon = "Dungeon", upgrades = "%d Upgrades in %s", oneIn = "1 Upgrade in %s", showall = "Klick: alle anzeigen",
@@ -46,7 +50,11 @@ local T = {
     ap = "Angriffskraft", sp = "Zaubermacht", heal = "Heilung", pt = "Punkte", spec = "Bewertet für %s", unknownItem = "Item %d",
     mygoals = "Alle Listen", nItems = "%d Items", oneItem = "1 Item", nHave = "%d davon hast du schon", dungeons = "Dungeons und Raids", goal = "auf deiner Liste",
     nFor = "%d Upgrades für %s", oneFor = "1 Upgrade für %s", rated = "Spezialisierung: %s", relaunch = "Starte WoW einmal neu, damit der neue Look geladen wird.",
-    pending = "Deine Änderungen sind noch nicht in der App. Klicke auf „%s“.",
+    pending = "Deine Änderungen sind noch nicht in der App. Klicke auf „%s“.", livestate = "Live-Verbindung zur App ist an.",
+    liveOn = "Live-Verbindung an: Änderungen kommen sofort in der App an.",
+    drops = "Auf deiner To-Get-Liste", got = "Erhalten und abgehakt", gotHead = "Erhalten", clear = "Von Liste nehmen", clearTip = "Nimmt alles Erhaltene von der Liste.", other = "Anderswo", unknown = "Fundort kommt mit dem nächsten Abgleich",
+    sortUps = "meiste Upgrades", sortLevel = "Stufe", sortName = "Name", sort = "Sortiert: %s", noup = "keine Upgrades", upN = "%d Upgrades", up1 = "1 Upgrade", lv = "Stufe %d–%d", lv1 = "Stufe %d", raid = "Raid", inset = "In deinem Set %s", have2 = "erhalten", onN = "%d auf deiner Liste",
+    test = "Beispiel", profession = "Berufe", vendors = "Händler", world = "Weltbeute und Auktionshaus", pvp = "PvP", hoverBoss = "Zeig auf einen Boss, um ihn zu sehen.",
   },
 }
 function ns.lang()
@@ -180,8 +188,30 @@ function ns.amount(id, n)
 end
 
 -- enough of it in bags, bank or on the character
+function ns.questLog()
+  local log = {}
+  for i = 1, (try(C_QuestLog.GetNumQuestLogEntries) or 0) do
+    local q = try(C_QuestLog.GetInfo, i)
+    if q and not q.isHeader and not secret(q.questID) and q.questID and not q.isHidden then log[#log + 1] = q.questID end
+  end
+  table.sort(log)
+  return log
+end
+-- how far a quest is: "3/10" and what the game says to it, for each objective
+function ns.progress(id)
+  local out = {}
+  local l = C_QuestLog.GetQuestObjectives and try(C_QuestLog.GetQuestObjectives, id)
+  for _, o in ipairs(type(l) == "table" and l or {}) do
+    local a, b = o.numFulfilled, o.numRequired
+    if type(a) ~= "number" or type(b) ~= "number" or secret(a) or secret(b) then a, b = o.finished and 1 or 0, 1 end
+    out[#out + 1] = { n = a .. "/" .. b, text = type(o.text) == "string" and not secret(o.text) and o.text:gsub("[|\n]", " ") or "" }
+  end
+  return out
+end
+
 function ns.done(id)
   local e = ns.me.list[id]
+  if e and e.g then return true end
   return (ns.me.count and ns.me.count[id] or 0) >= math.max(1, e and e.n or 1)
 end
 
@@ -194,6 +224,9 @@ function ns.add(id, quiet, list)
     return
   end
   ns.me.list[id] = { t = GetServerTime(), l = list and known(list) and list or nil }
+  local c = try(C_Item.GetItemCount, id, true)
+  local e = byID[id]
+  if type(c) == "number" and not secret(c) and c > 0 and e and e.slot > 0 then ns.me.list[id].g = GetServerTime() end
   ns.dirty = true
   if not quiet then ns.print(L.added:format(text)) end
   if ns.refresh then ns.refresh() end
@@ -221,19 +254,34 @@ end
 
 -- stats a random suffix ("of the Bear") adds; the item data does not know them
 local SUFFIX = { ITEM_MOD_STRENGTH_SHORT = "str", ITEM_MOD_AGILITY_SHORT = "agi", ITEM_MOD_STAMINA_SHORT = "sta", ITEM_MOD_INTELLECT_SHORT = "int",
-  ITEM_MOD_SPIRIT_SHORT = "spi", ITEM_MOD_ATTACK_POWER_SHORT = "ap", ITEM_MOD_SPELL_POWER_SHORT = "sp", ITEM_MOD_SPELL_HEALING_DONE_SHORT = "heal" }
+  ITEM_MOD_SPIRIT_SHORT = "spi", ITEM_MOD_ATTACK_POWER_SHORT = "ap", ITEM_MOD_MELEE_ATTACK_POWER_SHORT = "ap", ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "rap",
+  ITEM_MOD_SPELL_POWER_SHORT = "sp", ITEM_MOD_SPELL_HEALING_DONE_SHORT = "heal", ITEM_MOD_POWER_REGEN0_SHORT = "mp5", ITEM_MOD_MANA_REGENERATION_SHORT = "mp5",
+  ITEM_MOD_HEALTH_REGEN_SHORT = "hp5", ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = "sp_arcane", ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = "sp_fire", ITEM_MOD_FROST_DAMAGE_DONE_SHORT = "sp_frost",
+  ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = "sp_holy", ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = "sp_nature", ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = "sp_shadow" }
+-- Forever keeps a random ending in the bonus IDs of the link, older clients in a field of its own. Either way the
+-- game knows the stats of the link; what the plain item has is taken off, so only the ending is left.
 local function suffix(link, extra)
-  local id, rest = tostring(link or ""):match("item:(%d+):([%d:%-]*)")
+  link = type(link) == "string" and not secret(link) and link or ""
+  local id, rest = link:match("item:(%d+):([%d:%-]*)")
   if not id then return end
-  local field, i = nil, 0
-  for v in (rest .. ":"):gmatch("([^:]*):") do i = i + 1; if i == 6 then field = tonumber(v) break end end
-  if not field or field == 0 then return end
+  local f, i = {}, 0
+  for v in (rest .. ":"):gmatch("([^:]*):") do i = i + 1; f[i] = tonumber(v) or 0 end
+  if (f[6] or 0) == 0 and (f[12] or 0) == 0 then return end
   local out
+  local plain = try(C_Item.GetItemStats, "item:" .. id) or {}
   for k, v in pairs(try(C_Item.GetItemStats, link) or {}) do
-    if SUFFIX[k] and not secret(v) then out = out or {}; out[SUFFIX[k]] = v end
+    if SUFFIX[k] and type(v) == "number" and not secret(v) then
+      local base = plain[k]
+      v = v - (type(base) == "number" and not secret(base) and base or 0)
+      if v ~= 0 then out = out or {}; out[SUFFIX[k]] = (out[SUFFIX[k]] or 0) + v end
+    end
   end
-  if out then extra[tonumber(id)] = out end
+  if not out then return end
+  out.n = link:match("|h%[(.-)%]|h")
+  extra[tonumber(id)] = out
+  ns.links[tonumber(id)] = link:match("|H(item:[^|]+)|h")
 end
+ns.links = {} -- the full links of such items, for their tooltips
 
 local lastBank = 0
 local function scanBags(me, deepBank)
@@ -278,6 +326,27 @@ local function scanBags(me, deepBank)
     -- an unopened bank reads as empty; do not forget what was seen before
     if next(bank) or ns.bankSeen then me.bank = bank end
   end
+end
+
+-- something from the list has arrived: it stays ticked off, also when it is sold or put away later
+function ns.checkGot(quiet)
+  if not ns.me then return end
+  for id, e in pairs(ns.me.list) do
+    if not e.g and not e.n then
+      local c = try(C_Item.GetItemCount, id, true)
+      if type(c) == "number" and not secret(c) and c > 0 then
+        e.g = GetServerTime()
+        ns.dirty = true
+        if not quiet and ns.gotItem then ns.gotItem(id) end
+      end
+    end
+  end
+end
+function ns.clearGot()
+  for id, e in pairs(ns.me and ns.me.list or {}) do
+    if ns.done(id) and (not ns.me.cur or (e.l or "") == ns.me.cur) then ns.me.list[id] = nil; ns.dirty = true end
+  end
+  if ns.refresh then ns.refresh() end
 end
 
 -- talent points per tree; the tree with the most points is the specialization
@@ -357,12 +426,15 @@ function ns.snapshot(deepBank)
 
   local done = try(C_QuestLog.GetAllCompletedQuestIDs)
   if type(done) == "table" and #done > 0 then me.quests = table.concat(done, ",") end
-  local log = {}
-  for i = 1, (try(C_QuestLog.GetNumQuestLogEntries) or 0) do
-    local q = try(C_QuestLog.GetInfo, i)
-    if q and not q.isHeader and q.questID then log[#log + 1] = q.questID end
+  local log = ns.questLog()
+  me.log, me.prog = table.concat(log, ","), {}
+  for _, id in ipairs(log) do
+    local l = ns.progress(id)
+    if #l > 0 then
+      me.prog[id] = {}
+      for i, o in ipairs(l) do me.prog[id][i] = o.n .. "|" .. o.text end
+    end
   end
-  me.log = table.concat(log, ",")
 
   local skills, any = {}, false
   for _, id in ipairs(PROFS) do
@@ -397,6 +469,8 @@ function ns.snapshot(deepBank)
   scanBags(me, deepBank)
   scanSets(me)
   scanLook(me)
+  ns.checkGot(not ns.ready)
+  ns.ready = true
   if ns.changed then ns.changed() end
 end
 
@@ -438,6 +512,7 @@ local function applyOps()
           e.l = at and op.l or nil
           e.n = op.n and op.n > 0 and op.n or nil
           c.list[op.item] = e
+        elseif op.op == "got" then if c.list[op.item] then c.list[op.item].g = op.t end
         elseif op.op == "remove" then c.list[op.item] = nil
         elseif op.op == "newlist" then if not at and op.l ~= "" then c.lists[#c.lists + 1] = op.l end
         elseif at then -- rename, dellist: the items of a deleted list go to the first one
@@ -493,6 +568,38 @@ local function hookTooltip()
   end)
 end
 
+-- the item it would replace, next to the tooltip, as the game does for bags. For a gear set that is not worn, the
+-- game can not know what to compare with, so the piece of that set is shown.
+local twin
+function ns.tooltip(owner, id, over, line)
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  GameTooltip:SetHyperlink(ns.links[id] or "item:" .. id)
+  if line then GameTooltip:AddLine(line, 0.88, 0.71, 0.32) end
+  GameTooltip:Show()
+  if twin then twin:Hide() end
+  if not over then return end
+  local lo = ns.loadout and ns.loadout()
+  if (not lo or not lo.set or lo.on) and GameTooltip_ShowCompareItem then
+    if pcall(GameTooltip_ShowCompareItem, GameTooltip) then return end
+  end
+  if not twin then
+    twin = CreateFrame("GameTooltip", "GearCompassTwin", UIParent, "GameTooltipTemplate")
+    twin:SetFrameStrata("TOOLTIP")
+  end
+  twin:SetOwner(GameTooltip, "ANCHOR_NONE")
+  twin:ClearAllPoints()
+  local right = (GameTooltip:GetRight() or 0) * GameTooltip:GetEffectiveScale() / UIParent:GetEffectiveScale()
+  if right + 260 < UIParent:GetWidth() then twin:SetPoint("TOPLEFT", GameTooltip, "TOPRIGHT", 2, 0)
+  else twin:SetPoint("TOPRIGHT", GameTooltip, "TOPLEFT", -2, 0) end
+  twin:SetHyperlink(ns.links[over] or "item:" .. over)
+  twin:AddLine(lo and lo.name and L.inset:format(lo.name) or L.worn, 0.88, 0.71, 0.32)
+  twin:Show()
+end
+function ns.tooltipHide()
+  GameTooltip:Hide()
+  if twin then twin:Hide() end
+end
+
 -- ------------------------------------------------------------------ events
 local pending = false
 local function later()
@@ -524,6 +631,8 @@ function on.PLAYER_LOGIN()
   ns.me = me
   ns.sent = gearLine(me) -- this is what was saved, and so what the app has read
   if ns.setupUI then ns.setupUI() end
+  if ns.setupAlert then ns.setupAlert() end
+  if ns.setupLive then ns.setupLive() end
   later()
 end
 function on.PLAYER_ENTERING_WORLD() later(); C_Timer.After(2, announce) end
@@ -533,7 +642,8 @@ function on.BANKFRAME_OPENED()
   ns.bankSeen = true
   C_Timer.After(1, function() if not InCombatLockdown() then ns.snapshot(true) end end)
 end
-for _, e in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "UPDATE_FACTION",
+function on.BAG_UPDATE_DELAYED() if ns.ready then ns.checkGot() end later() end
+for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED", "UPDATE_FACTION",
                      "SKILL_LINES_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED",
                      "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED" }) do on[e] = later end
 f:SetScript("OnEvent", function(_, e, ...) on[e](...) end)
@@ -555,6 +665,7 @@ SlashCmdList.GEARCOMPASS = function(msg)
   if cmd == "" then ns.toggle()
   elseif cmd == "sync" then ns.sync()
   elseif cmd == "lang" and (rest == "de" or rest == "en") then GearCompassDB.lang = rest; ns.refresh()
+  elseif cmd == "test" and ns.testAlert then ns.testAlert()
   elseif cmd == "add" and rest ~= "" then
     local id = ns.parseItem(rest)
     if not id then local r = ns.search(rest, 1)[1]; id = r and r.id end

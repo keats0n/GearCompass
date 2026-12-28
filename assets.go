@@ -147,13 +147,27 @@ func (a *App) serveTip(w http.ResponseWriter, r *http.Request) {
 				if g, ok := x.r.gain(id); ok {
 					m := map[string]any{"spec": x.label(), "unit": x.r.Unit, "v": g.V}
 					if g.Beaten != 0 {
-						m["beaten"] = a.db.itemName(g.Beaten)
+						m["beaten"] = c.ownName(a.db, g.Beaten)
 					}
 					gs = append(gs, m)
 				}
 			}
 		}
 		out["gain"], out["owned"] = gs, c.has(id)
+		if l := pickLoadout(a.loadouts(c), q.Get("lo")); l != nil && l.r != nil { // what is worn in its place
+			over := 0
+			if g, ok := l.r.gain(id); ok {
+				over = g.Over
+			} else if n := slotsOf(v.Slot); n != nil {
+				over = l.r.c.Equip[n[0]]
+			}
+			if over != 0 && over != id {
+				out["over"] = over
+			}
+		}
+		if x := c.Extra[id]; len(x) > 0 && c.has(id) { // a random ending
+			out["extra"], out["own"] = x, c.ownName(a.db, id)
+		}
 	}
 	a.mu.Unlock()
 	if id > 0 && !a.noNet() {

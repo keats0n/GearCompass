@@ -154,6 +154,46 @@ function ns.icon(parent, size)
   return i
 end
 
+-- The picture the game shows while it loads a dungeon, cut to the shape it is needed in. The ones made for Forever are
+-- wide with empty bands, the old ones have the game's logo at the top.
+function ns.art(tex, inst, w, h)
+  if not inst or not inst.art then
+    tex:SetTexture(DIR .. ns.scene(inst and inst.map) .. ".tga")
+    tex:SetTexCoord(0, 1, 0.06, 0.96)
+    return
+  end
+  local ratio, top, bottom = 4 / 3, 0.235, 0.795
+  if inst.wide then ratio, top, bottom = 16 / 9, 0.164, 0.836 end
+  local shape, box = ratio / (bottom - top), w / h
+  local l, r = 0, 1
+  if box > shape then
+    local cut = (bottom - top) * (1 - shape / box) / 2
+    top, bottom = top + cut, bottom - cut
+  else
+    local cut = (1 - box / shape) / 2
+    l, r = cut, 1 - cut
+  end
+  tex:SetTexture(inst.art)
+  tex:SetTexCoord(l, r, top, bottom)
+end
+
+-- the face of a creature as on the unit frames; needs the number of its model
+function ns.face(tex, look)
+  if not look or look == 0 or not SetPortraitTextureFromCreatureDisplayID then return false end
+  return pcall(SetPortraitTextureFromCreatureDisplayID, tex, look)
+end
+
+-- a star: filled for what is on the list
+function ns.star(parent, size)
+  local t = ns.pic(parent, "stars", "ARTWORK", 3)
+  t:SetSize(size, size)
+  function t:mark(on, hot)
+    self:SetTexCoord(on and 0.5 or 0, on and 1 or 0.5, 0, 1)
+    if on then self:SetVertexColor(1, 1, 1, 1) else self:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], hot and 1 or 0.75) end
+  end
+  return t
+end
+
 function ns.num(n)
   n = tostring(n)
   return ns.lang() == "de" and (n:gsub("%.", ",")) or n

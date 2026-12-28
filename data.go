@@ -162,6 +162,8 @@ type fBoss struct {
 	Name      string      `json:"name"`
 	Names     fNames      `json:"names"`
 	Seen      int         `json:"seen"`
+	Encounter int         `json:"encounter"`
+	Portrait  int         `json:"portrait"` // number of the model
 }
 type fInst struct {
 	Bosses []*fBoss `json:"bosses"`
@@ -205,6 +207,8 @@ type fQuest struct {
 	Objectives  [][]any  `json:"objectives"`
 	Rewards     [][]int  `json:"rewards"`
 	Choices     [][]int  `json:"choices"`
+	Money       int      `json:"money"`
+	XP          int      `json:"xp"`
 }
 type questFile struct {
 	Quests  map[string]*fQuest `json:"quests"`
@@ -331,6 +335,7 @@ type DB struct {
 	bossLoot map[instRef][]bossItem
 	t05quest map[int]bool
 	questsIn map[int][]int      // instance map -> quests with rewards
+	after    map[int][]int      // quest -> quests it opens up
 	miss     map[nameKey]string // collects names without a German one while a view is made
 }
 type bossItem struct {
@@ -832,6 +837,7 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 			}
 		}
 	}
+	d.joinAfter()
 	for _, l := range d.questsIn {
 		sort.Ints(l)
 	}

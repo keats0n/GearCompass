@@ -1,8 +1,9 @@
 local _, ns = ...
 local L = ns.L
-local W, H = 480, 620
-local win, hero, box, content, scroll, bar, thumb, status, syncBtn, hint, tabGoals, tabDungeon, specBtn, backBtn
-local rows = {}
+local W, H = 540, 664
+local ROW = W - 40
+local win, hero, box, content, scroll, bar, thumb, status, syncBtn, hint, tabGoals, tabDungeon, specBtn, backBtn, sortBtn, clearBtn, boss
+local rows, cards = {}, {}
 local results              -- hits of the search box
 local tab = "goals"
 local picked               -- instance chosen by hand on the dungeon tab
@@ -13,6 +14,7 @@ local edit                 -- small window at a row: list and amount
 local loMenu               -- choose the gear that upgrades are worked out for
 local function onList(e) local c = ns.me.cur; return not c or (e.l or "") == c end -- cur: nil for all, "" for the first list
 local listName = ns.listName
+local buildBoss
 
 -- ------------------------------------------------------------------ rows
 local function row(i)
@@ -21,9 +23,28 @@ local function row(i)
   r.tint = ns.pic(r, "fade", "BACKGROUND", 1)
   r.tint:SetPoint("TOPLEFT", 0, -1)
   r.tint:SetPoint("BOTTOMRIGHT", 0, 1)
-  r.hl = ns.pic(r, "fade", "HIGHLIGHT")
+  -- lies under the text: a picture in the HIGHLIGHT layer would cover it
+  r.hl = ns.pic(r, "fade", "BACKGROUND", 3)
   r.hl:SetAllPoints()
-  r.hl:SetVertexColor(1, 0.85, 0.5, 0.16)
+  r.hl:SetVertexColor(1, 0.85, 0.5, 0.2)
+  r.hl:Hide()
+  r.art = ns.pic(r, nil, "BACKGROUND", 0)     -- the dungeon behind a heading
+  r.art:SetPoint("TOPLEFT", 0, -1)
+  r.art:SetPoint("BOTTOMRIGHT", 0, 1)
+  r.dim = ns.flat(r, "BACKGROUND", 2, 0.03, 0.02, 0.015, 0.5)
+  r.dim:SetAllPoints(r.art)
+  r.on = ns.flat(r, "ARTWORK", 0, 1, 0.79, 0.29) -- a golden edge: this is on the list
+  r.on:SetPoint("TOPLEFT", 0, -2)
+  r.on:SetPoint("BOTTOMLEFT", 0, 2)
+  r.on:SetWidth(3)
+  r.ring = ns.pic(r, "ring", "ARTWORK", 3)
+  r.ring:SetSize(36, 36)
+  r.ring:SetPoint("LEFT", 2, 0)
+  r.face = r:CreateTexture(nil, "ARTWORK", nil, 2)
+  r.face:SetSize(28, 28)
+  r.face:SetPoint("CENTER", r.ring, "CENTER")
+  r.star = ns.star(r, 22)
+  r.star:SetPoint("RIGHT", -8, 0)
   r.icon = ns.icon(r, 34)
   r.icon.edge:SetPoint("LEFT", 5, 0)
   r.view = ns.pic(r, nil, "ARTWORK", 1)       -- landscape of a dungeon
@@ -61,19 +82,26 @@ local function row(i)
   r.del = ns.closeButton(r, 18)
   r.del:SetPoint("RIGHT", -6, 0)
   r.del:SetScript("OnClick", function() ns.remove(r.id) end)
-  r:SetScript("OnEnter", function(self)
+  function r:enter()
+    if self.lit then self.hl:Show() end
+    if self.look then boss:open(self, self.look, self.head:GetText()) end
     if not self.id then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetHyperlink("item:" .. self.id)
-    if self.click then GameTooltip:AddLine(ns.has(self.id) and L.editTip or L.addTip, 0.88, 0.71, 0.32) end
-    GameTooltip:Show()
+    if self.star:IsShown() then self.star:mark(ns.has(self.id), true) end
+    ns.tooltip(self, self.id, self.over, self.tip and L[self.tip(self)])
+  end
+  r:SetScript("OnEnter", r.enter)
+  r:SetScript("OnLeave", function(self)
+    self.hl:Hide()
+    boss:Hide()
+    if self.id and self.star:IsShown() then self.star:mark(ns.has(self.id)) end
+    ns.tooltipHide()
   end)
-  r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  r:SetScript("OnClick", function(self)
+  r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  r:SetScript("OnClick", function(self, button)
     if self.id and IsModifiedClick("CHATLINK") then
       local _, link = C_Item.GetItemInfo(self.id)
       if link then HandleModifiedItemClick(link) end
-    elseif self.click then self.click() end
+    elseif self.click then self.click(button) end
   end)
   rows[i] = r
   return r
@@ -81,15 +109,16 @@ end
 
 local function blank(i, h)
   local r = row(i)
-  r.id, r.click = nil, nil
+  r.id, r.click, r.over, r.tip, r.look, r.lit = nil, nil, nil, nil, nil, true
   for _, k in ipairs({ "head", "place", "name", "info", "tag", "unit", "side" }) do r[k]:SetText("") end
-  for _, k in ipairs({ "tint", "icon", "view", "edge", "sign", "rule", "del" }) do r[k]:SetShown(false) end
+  for _, k in ipairs({ "tint", "icon", "view", "edge", "sign", "rule", "del", "art", "dim", "on", "ring", "face", "star", "hl" }) do r[k]:SetShown(false) end
   r.tag:SetTextColor(0.46, 0.88, 0.37)
+  r.name:SetPoint("TOPLEFT", 48, -5)
+  r.info:SetPoint("BOTTOMLEFT", 48, 5)
   r:ClearAllPoints()
   r:SetPoint("TOPLEFT", 0, -used)
-  r:SetSize(W - 40, h)
+  r:SetSize(ROW, h)
   used = used + h
-  r.hl:SetAlpha(1)
   r:Show()
   return r
 end
@@ -101,14 +130,47 @@ local function right(r, x)
   r.unit:SetPoint("BOTTOMRIGHT", x, 5)
 end
 
-local function headRow(i, text, kind, side)
-  local r = blank(i, 36)
+local function headRow(i, text, kind, side, look)
+  local r = blank(i, look and 42 or 36)
+  local face = look and ns.media and ns.face(r.face, look)
+  r.head:ClearAllPoints()
+  r.head:SetPoint("BOTTOMLEFT", face and 46 or 26, face and 10 or 5)
+  r.head:SetPoint("BOTTOMRIGHT", r.side, "BOTTOMLEFT", -8, -1)
+  r.side:ClearAllPoints()
+  r.side:SetPoint("BOTTOMRIGHT", -8, face and 11 or 6)
   r.head:SetText(text)
   r.side:SetText(side or "")
-  ns.sign(r.sign, kind)
-  r.sign:Show()
+  if face then
+    r.face:Show()
+    r.ring:Show()
+    r.look = look
+  else
+    ns.sign(r.sign, kind)
+    r.sign:Show()
+  end
   r.rule:Show()
-  r.hl:SetAlpha(0)
+  r.lit = false
+  return r
+end
+
+-- a dungeon as a heading, with its picture
+local function placeRow(i, text, inst, side)
+  local r = blank(i, 46)
+  if inst then
+    ns.art(r.art, inst, ROW, 44)
+    r.art:Show()
+    r.dim:Show()
+  end
+  r.tint:SetVertexColor(0.55, 0.38, 0.14, inst and 0.55 or 0.4)
+  r.tint:Show()
+  r.head:ClearAllPoints()
+  r.head:SetPoint("LEFT", 12, 0)
+  r.side:ClearAllPoints()
+  r.side:SetPoint("RIGHT", -10, 0)
+  r.head:SetPoint("RIGHT", r.side, "LEFT", -8, 0)
+  r.head:SetText(text)
+  r.side:SetText(side or "")
+  r.lit = false
   return r
 end
 
@@ -126,11 +188,81 @@ local function itemRow(i, id)
   return r
 end
 
+-- a click puts an item on the list, another one takes it off again
+local function starred(r, id)
+  local on = ns.has(id)
+  right(r, -40)
+  r.star:Show()
+  r.star:mark(on)
+  r.on:SetShown(on)
+  r.tip = function() return ns.has(id) and "offTip" or "addTip" end
+  r.click = function(button)
+    if IsModifiedClick() then return end
+    if button == "RightButton" then
+      if ns.has(id) then edit:open(r, id) else ns.add(id) end
+    elseif ns.has(id) then ns.remove(id) else ns.add(id) end
+    ns.tooltipHide()
+    if r.id == id and r:IsShown() and r:IsMouseOver() then r:enter() end
+  end
+end
+
 -- ------------------------------------------------------------------ the two pages
-local function top(scene, title, text)
-  hero.bg:SetTexture("Interface\\AddOns\\GearCompass\\media\\" .. scene .. ".tga")
+local function top(what, title, text)
+  if type(what) == "table" then ns.art(hero.bg, what, W - 4, 106) else
+    hero.bg:SetTexture("Interface\\AddOns\\GearCompass\\media\\" .. what .. ".tga")
+    hero.bg:SetTexCoord(0, 1, 0.06, 0.96)
+  end
+  hero.dim:SetShown(type(what) == "table")
   hero.title:SetText(title)
   hero.sub:SetText(text)
+end
+
+-- the list, sorted by where to go: dungeons first, each with its bosses, then everything else, then what is done
+local OTHER = { quest = 1, craft = 2, vendor = 3, pvp = 4, trade = 5, world = 5 }
+local function plan()
+  local lang, places, order, got = ns.lang(), {}, {}, {}
+  local function put(key, name, inst, rank, id, sub)
+    local p = places[key]
+    if not p then p = { name = name, inst = inst, rank = rank, n = 0, subs = {}, by = {} }; places[key] = p; order[#order + 1] = p end
+    local s = p.by[sub.key]
+    if not s then s = { sub = sub, ids = {} }; p.by[sub.key] = s; p.subs[#p.subs + 1] = s end
+    s.ids[#s.ids + 1] = id
+    p.n = p.n + 1
+  end
+  for id, e in pairs(ns.list()) do
+    if onList(e) then
+      local i, s = ns.app.info and ns.app.info[id], ns.source(id)
+      if ns.done(id) then got[#got + 1] = id
+      elseif s and not (i and i.k and i.k ~= "drop") then
+        local b = s.boss
+        local name = b.k == "trash" and L.trash or b.k == "shared" and L.shared or b[lang]
+        put(s.inst.en, s.inst[lang], s.inst, 0, id, { key = s.n, name = name, kind = b.k, look = b.look, chance = true })
+      elseif i and i.k == "drop" and i.b then -- nothing for this class, so only the app knows it
+        local inst = ns.instance(i.i)
+        local name = i.bk == "trash" and L.trash or i.bk == "shared" and L.shared or i[lang == "de" and "bd" or "be"]
+        put(i.i, i[lang == "de" and "zd" or "z"], inst, 0, id, { key = i.b + 1, name = name, kind = i.bk, look = i.look, chance = true })
+      elseif i and i.k then
+        local z = i.k == "craft" and L.profession or i.k == "pvp" and L.pvp or (i.k == "trade" or i.k == "world") and L.world or i[lang == "de" and "zd" or "z"]
+        if z == nil or z == "" then z = i.k == "vendor" and L.vendors or L.other end
+        put(z, z, nil, OTHER[i.k] or 6, id, { key = "", none = true })
+      else put("?", L.unknown, nil, 9, id, { key = "", none = true }) end
+    end
+  end
+  table.sort(order, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    if a.n ~= b.n then return a.n > b.n end
+    return a.name < b.name
+  end)
+  for _, p in ipairs(order) do
+    table.sort(p.subs, function(a, b) return (tonumber(a.sub.key) or 0) < (tonumber(b.sub.key) or 0) end)
+    for _, s in ipairs(p.subs) do table.sort(s.ids) end
+  end
+  table.sort(got, function(a, b)
+    local x, y = ns.list()[a].g or 0, ns.list()[b].g or 0
+    if x ~= y then return x > y end
+    return a < b
+  end)
+  return order, got
 end
 
 local function drawGoals()
@@ -144,19 +276,35 @@ local function drawGoals()
     end
   end
   top("scene_ruins", ns.me.cur and listName(ns.me.cur) or L.mygoals, all == 0 and "" or (all == 1 and L.oneItem or L.nItems:format(all)) .. (have > 0 and ", " .. L.nHave:format(have) or ""))
-  local function line(id, hit)
+  local function line(id, hit, chance)
     n = n + 1
     local r = itemRow(n, id)
     local _, _, rl = ns.item(id)
     local info = ns.app.info and ns.app.info[id]
-    r.info:SetText(info and info[ns.lang()] or (rl and rl > 0 and (LEVEL .. " " .. rl) or ""))
     local e = ns.list()[id]
-    r.tag:SetText(e and ns.done(id) and L.have or e and e.n and (owned[id] or 0) .. " / " .. e.n or "")
-    if e and not ns.done(id) then r.tag:SetTextColor(ns.GOLD[1], ns.GOLD[2], ns.GOLD[3]) end -- green only when it is all there
-    if e then r.click = function() edit:open(r, id) end end
-    if hit and not e then
-      r.click = function() ns.add(id, nil, ns.me.cur); box:SetText(""); box:ClearFocus() end
-    elseif not hit then
+    local g, over = ns.gain(id)
+    r.over = over
+    local text = {}
+    if chance then -- place and boss stand above it
+      if chance > 0 then text[1] = ns.num(chance) .. " %" end
+      if g then text[#text + 1] = over and L.replaces:format((ns.item(over))) or L.empty_slot end
+    else text[1] = info and info[ns.lang()] end
+    if #text == 0 and rl and rl > 0 then text[1] = LEVEL .. " " .. rl end
+    r.info:SetText(table.concat(text, ", "))
+    r.tag:SetText(e and ns.done(id) and L.have2 or e and e.n and (owned[id] or 0) .. " / " .. e.n or g and chance and "+" .. ns.num(g) or "")
+    r.unit:SetText(g and chance and not (e and ns.done(id)) and ns.unit() or "")
+    if e and e.n and not ns.done(id) then r.tag:SetTextColor(ns.GOLD[1], ns.GOLD[2], ns.GOLD[3]) end -- green only when it is all there
+    if hit then
+      starred(r, id)
+      r.click = function(button)
+        if e and button == "RightButton" then edit:open(r, id)
+        elseif e then ns.remove(id)
+        else ns.add(id, nil, ns.me.cur) box:SetText("") box:ClearFocus() end
+        ns.tooltipHide()
+      end
+    else
+      if e then r.click = function() edit:open(r, id) end end
+      r.tip = function() return "editTip" end
       right(r, -32)
       r.del:Show()
     end
@@ -164,38 +312,114 @@ local function drawGoals()
   if results then
     for _, e in ipairs(results) do line(e.id, true) end
   else
-    local ids = {}
-    for id, e in pairs(ns.list()) do if onList(e) then ids[#ids + 1] = id end end
-    table.sort(ids, function(a, b)
-      local ta, tb = ns.list()[a].t or 0, ns.list()[b].t or 0
-      if ta ~= tb then return ta > tb end
-      return a < b
-    end)
-    for _, id in ipairs(ids) do line(id, false) end
+    local order, got = plan()
+    for _, p in ipairs(order) do
+      n = n + 1
+      placeRow(n, p.name, p.inst, (p.inst and ns.levels(p.inst) .. ", " or "") .. (p.n == 1 and L.oneItem or L.nItems:format(p.n)))
+      for _, s in ipairs(p.subs) do
+        if not s.sub.none then n = n + 1; headRow(n, s.sub.name, s.sub.kind, nil, s.sub.look) end
+        for _, id in ipairs(s.ids) do
+          local src, i = ns.source(id), ns.app.info and ns.app.info[id]
+          line(id, false, s.sub.chance and (src and src.chance or i and i.c or 0))
+        end
+      end
+      used = used + 8
+    end
+    if #got > 0 then
+      n = n + 1
+      local h = placeRow(n, L.gotHead)
+      clearBtn:ClearAllPoints()
+      clearBtn:SetPoint("RIGHT", h, "RIGHT", -10, 0)
+      clearBtn:SetFrameLevel(h:GetFrameLevel() + 3)
+      for _, id in ipairs(got) do line(id, false) end
+    end
+    clearBtn:SetShown(#got > 0)
   end
   return n, n > 0 and "" or (results and L.noresult or L.empty)
 end
 
-local function drawChoice(spec)
-  local lang, level, n = ns.lang(), UnitLevel("player"), 0
+-- a dungeon as a card: its picture, name, zone, level, and how much it has for you
+local CW, CH = (ROW - 10) / 2, 96
+local function card(i)
+  if cards[i] then return cards[i] end
+  local c = CreateFrame("Button", nil, content)
+  c:SetSize(CW, CH)
+  c.back = ns.flat(c, "BACKGROUND", 0, 0.08, 0.065, 0.05)
+  c.back:SetAllPoints()
+  c.pic = ns.pic(c, nil, "BACKGROUND", 1)
+  c.pic:SetAllPoints()
+  c.dim = ns.flat(c, "BACKGROUND", 2, 0.03, 0.02, 0.015, 0.16)
+  c.dim:SetAllPoints()
+  c.low = ns.pic(c, "rise", "BACKGROUND", 3)
+  c.low:SetPoint("BOTTOMLEFT")
+  c.low:SetPoint("BOTTOMRIGHT")
+  c.low:SetHeight(70)
+  c.lines = ns.line(c, 0.55, 0.41, 0.18, 1)
+  c.name = ns.text(c, "head")
+  c.name:SetWordWrap(true) -- a long name takes two lines and grows upwards
+  c.name:SetPoint("BOTTOMLEFT", 10, 22)
+  c.name:SetPoint("BOTTOMRIGHT", -8, 22)
+  c.where = ns.text(c, "small")
+  c.where:SetPoint("BOTTOMLEFT", 10, 7)
+  c.where:SetPoint("BOTTOMRIGHT", -8, 7)
+  c.plate = ns.flat(c, "ARTWORK", 0, 0.04, 0.03, 0.02, 0.78)
+  c.ups = ns.text(c, "gain", "RIGHT")
+  c.ups:SetPoint("TOPRIGHT", -9, -8)
+  c.plate:SetPoint("TOPLEFT", c.ups, -6, 3)
+  c.plate:SetPoint("BOTTOMRIGHT", c.ups, 6, -3)
+  c.star = ns.star(c, 18)
+  c.star:SetPoint("TOPLEFT", 8, -7)
+  c.star:mark(true)
+  c.goals = ns.text(c, "bold")
+  c.goals:SetPoint("LEFT", c.star, "RIGHT", 4, 0)
+  c.goals:SetTextColor(ns.GOLD[1], ns.GOLD[2], ns.GOLD[3])
+  c:SetScript("OnEnter", function(self) for _, l in ipairs(self.lines) do l:SetVertexColor(1, 0.83, 0.42, 1) end self.dim:Hide() end)
+  c:SetScript("OnLeave", function(self) for _, l in ipairs(self.lines) do l:SetVertexColor(0.55, 0.41, 0.18, 1) end self.dim:Show() end)
+  c:SetScript("OnClick", function(self) picked, browse = self.inst, nil; scroll:to(0); ns.refresh() end)
+  cards[i] = c
+  return c
+end
+
+local function drawChoice()
+  local lang, level = ns.lang(), UnitLevel("player")
   top("scene_keep", L.dungeons, L.choose)
   local all = {}
-  for _, i in ipairs(ns.instances()) do if i.min <= level then all[#all + 1] = i end end
-  for k = #all, 1, -1 do
-    local i = all[k]
-    n = n + 1
-    local r = blank(n, 42)
-    local _, total = ns.lootRows({ i })
-    r.view:SetTexture("Interface\\AddOns\\GearCompass\\media\\" .. ns.scene(i.map) .. ".tga")
-    r.view:Show()
-    r.edge:Show()
-    r.place:SetText(i[lang])
-    r.tag:ClearAllPoints()
-    r.tag:SetPoint("RIGHT", -10, 0)
-    r.tag:SetText(total > 0 and "+" .. total or "")
-    r.click = function() picked, browse = i, nil; scroll:to(0); ns.refresh() end
+  for k, i in ipairs(ns.instances()) do
+    if i.min <= level then
+      local list, total = ns.lootRows({ i })
+      local goals, seen = 0, {}
+      for _, x in ipairs(list) do if x.goal and not seen[x.id] then goals = goals + 1; seen[x.id] = true end end
+      all[#all + 1] = { inst = i, ups = total, goals = goals, k = k }
+    end
   end
-  return n, ""
+  local by = ns.order()
+  table.sort(all, function(a, b)
+    if by == "ups" then
+      if a.ups ~= b.ups then return a.ups > b.ups end
+      if a.goals ~= b.goals then return a.goals > b.goals end
+    elseif by == "name" then
+      local x, y = a.inst[lang], b.inst[lang]
+      if x ~= y then return x < y end
+    end
+    return a.k > b.k
+  end)
+  for n, d in ipairs(all) do
+    local c, i = card(n), d.inst
+    c.inst = i
+    c:ClearAllPoints()
+    c:SetPoint("TOPLEFT", (n - 1) % 2 * (CW + 10), -math.floor((n - 1) / 2) * (CH + 10))
+    ns.art(c.pic, i, CW, CH)
+    c.name:SetText(i[lang])
+    local zone = i[lang == "de" and "zd" or "z"]
+    c.where:SetText((zone and zone .. ", " or "") .. ns.levels(i))
+    c.ups:SetText(d.ups > 0 and (d.ups == 1 and L.up1 or L.upN:format(d.ups)) or "")
+    c.plate:SetShown(d.ups > 0)
+    c.star:SetShown(d.goals > 0)
+    c.goals:SetText(d.goals > 0 and tostring(d.goals) or "")
+    c:Show()
+  end
+  used = math.ceil(#all / 2) * (CH + 10)
+  return 0, "", #all
 end
 
 local function drawDungeon()
@@ -206,26 +430,29 @@ local function drawDungeon()
   end
   local lang, n = ns.lang(), 0
   local list = picked and { picked } or (not browse and ns.here and ns.instancesOn(ns.here)) or {}
-  if #list == 0 then return drawChoice(spec) end
+  if #list == 0 then return drawChoice() end
   local data, total = ns.lootRows(list)
   local who = ns.loadoutName(ns.loadout())
-  top(ns.scene(list[1].map), ns.place(list), total == 0 and L.noups or (total == 1 and L.oneFor or L.nFor):format(total == 1 and who or total, who))
+  local i = list[1]
+  local zone = i[lang == "de" and "zd" or "z"]
+  top(i.art and i or ns.scene(i.map), ns.place(list), (zone and zone .. ", " or "") .. ns.levels(i) .. "\n|cff75e05f" .. (total == 0 and L.noups or (total == 1 and L.oneFor or L.nFor):format(total == 1 and who or total, who)) .. "|r")
   for _, d in ipairs(data) do
     n = n + 1
     if d.head then
-      headRow(n, d.head, d.kind, d.wing)
+      if n > 1 then used = used + 6 end
+      headRow(n, d.head, d.kind, d.wing, d.look)
     else
       local r = itemRow(n, d.id)
       local t = {}
-      if d.goal then t[#t + 1] = "|cffffd36a" .. L.goal .. "|r" end
       if d.beaten then t[#t + 1] = L.inbags:format((ns.item(d.beaten)))
       elseif d.gain then t[#t + 1] = d.over and L.replaces:format((ns.item(d.over))) or L.empty_slot end
       if d.chance > 0 then table.insert(t, 1, ns.num(d.chance) .. " %") end
       r.info:SetText(table.concat(t, ", "))
+      r.over = d.beaten or d.over
       local up = d.gain and not d.beaten
       r.tag:SetText(up and "+" .. ns.num(d.gain) or "")
       r.unit:SetText(up and L[spec.unit] or "")
-      r.click = function() if ns.has(d.id) then edit:open(r, d.id) elseif not IsModifiedClick() then ns.add(d.id) end end
+      starred(r, d.id)
     end
   end
   return n, #data == 0 and L.noups or ""
@@ -243,9 +470,14 @@ function ns.refresh()
   if not win or not win:IsShown() then return end
   local goals = tab == "goals"
   used = 0
-  local n, msg
-  if goals then n, msg = drawGoals() else n, msg = drawDungeon() end
+  local n, msg, shown
+  clearBtn:Hide()
+  if goals then n, msg = drawGoals() else n, msg, shown = drawDungeon() end
+  for i = (shown or 0) + 1, #cards do cards[i]:Hide() end
   for i = n + 1, #rows do rows[i]:Hide() end
+  for i = 1, n do -- the pointer is still there after a click
+    if rows[i].lit and rows[i]:IsMouseOver() then rows[i].hl:Show() end
+  end
   if edit.id and not (edit.row.id == edit.id and edit.row:IsShown() and ns.has(edit.id)) then edit:close() end
   content:SetHeight(math.max(1, used))
   scroll:to(scroll.at)
@@ -270,10 +502,15 @@ function ns.refresh()
   end
   backBtn:SetShown(not goals and (picked ~= nil or ns.here ~= nil and not browse and #ns.instancesOn(ns.here) > 0))
   backBtn.label:SetText("‹ " .. L.back)
+  sortBtn:SetShown(shown ~= nil)
+  local by = ns.order()
+  sortBtn.label:SetText(L.sort:format(by == "ups" and L.sortUps or by == "name" and L.sortName or L.sortLevel))
+  clearBtn.label:SetText(L.clear)
   hero.crest:SetShown(ns.media)
   ns.crest(hero.crest, ns.me.class)
   msg = ""
   if not ns.media then msg = L.relaunch
+  elseif ns.isLive and ns.isLive() then msg = L.liveOn
   elseif ns.dirty then msg = L.pending:format(L.sync)
   elseif ns.gearChanged() then msg = L.geared:format(L.sync)
   elseif not goals and specs and UnitLevel("player") >= 60 and not specs.top then msg = L.stale
@@ -456,6 +693,34 @@ local function buildEdit()
   win:SetScript("OnHide", function() edit:close(); menu:Hide(); loMenu:Hide() end)
 end
 
+-- the boss in person, next to the window
+function buildBoss()
+  boss = CreateFrame("Frame", nil, win)
+  boss:SetSize(230, 270)
+  boss:SetClampedToScreen(true)
+  boss:SetFrameLevel(win:GetFrameLevel() + 50)
+  boss:Hide()
+  local bg = ns.flat(boss, "BACKGROUND", 0, 0.05, 0.04, 0.03, 0.97)
+  bg:SetAllPoints()
+  ns.frame(boss, 24)
+  boss.model = CreateFrame("PlayerModel", nil, boss)
+  boss.model:SetPoint("TOPLEFT", 6, -6)
+  boss.model:SetPoint("BOTTOMRIGHT", -6, 34)
+  boss.name = ns.text(boss, "head", "CENTER")
+  boss.name:SetPoint("BOTTOMLEFT", 10, 12)
+  boss.name:SetPoint("BOTTOMRIGHT", -10, 12)
+  function boss:open(r, look, name)
+    if not pcall(self.model.SetDisplayInfo, self.model, look) then return end
+    pcall(self.model.SetPortraitZoom, self.model, 0)
+    pcall(self.model.SetFacing, self.model, 0.35)
+    self.name:SetText(name or "")
+    self:ClearAllPoints()
+    local c = win:GetCenter()
+    if c and c > UIParent:GetWidth() / 2 then self:SetPoint("TOPRIGHT", win, "TOPLEFT", -10, -100) else self:SetPoint("TOPLEFT", win, "TOPRIGHT", 10, -100) end
+    self:Show()
+  end
+end
+
 local function buildTab(x)
   local b = ns.button(win, 128, 30, "red", "head")
   b:SetPoint("TOPLEFT", x, -114)
@@ -494,7 +759,10 @@ local function build()
   hero:SetHeight(106)
   hero.bg = ns.pic(hero, nil, "BACKGROUND", 2)
   hero.bg:SetAllPoints()
-  hero.bg:SetTexCoord(0, 1, 0.06, 0.96)
+  hero.dim = ns.pic(hero, "fade", "BACKGROUND", 3) -- text stands on the left
+  hero.dim:SetPoint("TOPLEFT")
+  hero.dim:SetPoint("BOTTOMRIGHT", -90, 0)
+  hero.dim:SetVertexColor(0.03, 0.02, 0.015, 0.94)
   local rule = ns.flat(hero, "BORDER", 0, 0.54, 0.40, 0.16)
   rule:SetPoint("BOTTOMLEFT")
   rule:SetPoint("BOTTOMRIGHT")
@@ -503,11 +771,12 @@ local function build()
   hero.crest:SetSize(76, 76)
   hero.crest:SetPoint("LEFT", 14, 0)
   hero.title = ns.text(hero, "title")
-  hero.title:SetPoint("BOTTOMLEFT", hero, "LEFT", 98, -2)
-  hero.title:SetPoint("BOTTOMRIGHT", hero, "RIGHT", -16, -2)
+  hero.title:SetPoint("BOTTOMLEFT", hero, "LEFT", 98, 6)
+  hero.title:SetPoint("BOTTOMRIGHT", hero, "RIGHT", -46, 6)
   hero.sub = ns.text(hero, "text")
-  hero.sub:SetPoint("TOPLEFT", hero, "LEFT", 99, -8)
-  hero.sub:SetPoint("TOPRIGHT", hero, "RIGHT", -16, -8)
+  hero.sub:SetWordWrap(true)
+  hero.sub:SetPoint("TOPLEFT", hero, "LEFT", 99, 1)
+  hero.sub:SetPoint("TOPRIGHT", hero, "RIGHT", -16, 1)
   local close = ns.closeButton(hero, 22)
   close:SetPoint("TOPRIGHT", -20, -17)
   close:SetScript("OnClick", function() win:Hide() end)
@@ -519,6 +788,13 @@ local function build()
   backBtn = ns.button(win, 150, 26, "dark")
   backBtn:SetPoint("TOPLEFT", 14, -154)
   backBtn:SetScript("OnClick", function() picked, browse = nil, true; scroll:to(0); ns.refresh() end)
+  sortBtn = ns.button(win, 200, 26, "dark")
+  sortBtn:SetPoint("TOPLEFT", 14, -154)
+  sortBtn:SetScript("OnClick", function()
+    GearCompassDB.order = ({ ups = "level", level = "name", name = "ups" })[ns.order()]
+    scroll:to(0)
+    ns.refresh()
+  end)
   specBtn = ns.button(win, 220, 26, "dark")
   specBtn:SetPoint("TOPRIGHT", -12, -154)
   loMenu = CreateFrame("Frame", "GearCompassLoadouts", win)
@@ -630,6 +906,11 @@ local function build()
 
   buildEdit()
   buildScroll()
+  clearBtn = ns.button(content, 150, 24, "dark")
+  clearBtn:SetScript("OnClick", function() ns.clearGot() end)
+  clearBtn:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP") GameTooltip:SetText(L.clearTip) GameTooltip:Show() end)
+  clearBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  buildBoss()
   hint = ns.text(win, "text", "CENTER")
   hint:SetWordWrap(true)
   hint:SetPoint("TOP", scroll, "TOP", 0, -40)

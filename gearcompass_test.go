@@ -222,7 +222,7 @@ func TestRating(t *testing.T) {
 				r := d.rater(c, b)
 				n := 0
 				for _, in := range d.l.Instances {
-					n += d.instView(c, r, in).Total
+					n += d.instView(c, r, in, false).Total
 				}
 				if n < 3 {
 					t.Errorf("class %d %s level %d: only %d upgrades", id, b.ID, lvl, n)

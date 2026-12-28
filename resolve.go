@@ -14,11 +14,13 @@ type Char struct {
 	Skills, Rep, Count        map[int]int
 	Recipes, Scanned          map[int]bool
 	Done, Log                 map[int]bool
+	Prog                      map[int][]QProg // how far the quests of the log are
 	HasQuests, HasGear        bool
 	List                      map[int]Entry
 	Lists                     []string // besides "To Get"
 	Equip, Bag, Bank          map[int]int
-	Extra                     map[int]map[string]float64
+	Extra                     map[int]map[string]float64 // what a random ending ("of the Bear") adds
+	Names                     map[int]string             // and the full name with it, as the game shows it
 	Tree                      int
 	Points                    [3]int
 	Sets                      []GearSet
@@ -53,6 +55,8 @@ type Brief struct {
 	Place  *Place  `json:"place,omitempty"`
 	Chance float64 `json:"chance,omitempty"`
 	Kind   string  `json:"kind"`
+	ID     int     `json:"id,omitempty"`
+	Look   int     `json:"look,omitempty"`
 }
 type Obj struct {
 	Kind string  `json:"kind"`
@@ -89,15 +93,28 @@ type Pattern struct {
 	Have bool  `json:"have"`
 	Ways []Way `json:"ways"`
 }
+
+// DBoss is the boss something drops from.
+type DBoss struct {
+	N    int    `json:"n"` // place in the list of the instance
+	Name Name   `json:"name"`
+	Kind string `json:"kind"`
+	Look int    `json:"look,omitempty"`
+	Enc  int    `json:"enc,omitempty"`
+}
 type Dungeon struct {
-	Map  int   `json:"map"`
-	Name Name  `json:"name"`
-	Min  int   `json:"min"`
-	Max  int   `json:"max"`
-	Raid bool  `json:"raid"`
-	Size []int `json:"size"`
-	Pos  int   `json:"pos,omitempty"`
-	Of   int   `json:"of,omitempty"`
+	Map  int    `json:"map"`
+	Name Name   `json:"name"`
+	Min  int    `json:"min"`
+	Max  int    `json:"max"`
+	Raid bool   `json:"raid"`
+	Size []int  `json:"size"`
+	Pos  int    `json:"pos,omitempty"`
+	Of   int    `json:"of,omitempty"`
+	Zone *Name  `json:"zone,omitempty"`
+	Inst string `json:"inst,omitempty"` // key of the instance
+	Art  bool   `json:"art,omitempty"`  // there is a loading screen
+	Boss *DBoss `json:"boss,omitempty"`
 }
 type Way struct {
 	T       string    `json:"t"` // quest vendor craft drop pvp trade
@@ -126,6 +143,7 @@ type Way struct {
 	Learned string    `json:"learned,omitempty"`
 	Block   string    `json:"block,omitempty"` // why this can not work at all
 	Closed  *Name     `json:"closed,omitempty"`
+	Look    int       `json:"look,omitempty"` // model of the creature or vendor
 	Missing int       `json:"missing"`
 	Open    int       `json:"open,omitempty"` // conditions that can not be checked
 	score   float64
@@ -153,6 +171,7 @@ type ItemView struct {
 	Added    int            `json:"added"`
 	List     string         `json:"list,omitempty"`
 	Need     int            `json:"need,omitempty"`
+	Got      int            `json:"got,omitempty"`    // when it was won
 	Mat      bool           `json:"mat,omitempty"`    // a trade good
 	Kind     string         `json:"kind,omitempty"`   // mat, recipe, quest: what it is, if it can not be worn
 	Vendor   int            `json:"vendor,omitempty"` // price of a trade good that vendors always have
@@ -262,9 +281,13 @@ func (d *DB) refs(l []string) []Brief {
 		switch s[0] {
 		case 'n', 'o':
 			n, p, _ := d.thing(s[0] == 'o', id)
-			out = append(out, Brief{Name: n, Place: p, Kind: map[byte]string{'n': "npc", 'o': "obj"}[s[0]]})
+			b := Brief{Name: n, Place: p, Kind: map[byte]string{'n': "npc", 'o': "obj"}[s[0]], ID: id}
+			if s[0] == 'n' {
+				b.Look = lookOf(id)
+			}
+			out = append(out, b)
 		case 'i':
-			b := Brief{Name: d.itemName(id), Kind: "item"}
+			b := Brief{Name: d.itemName(id), Kind: "item", ID: id}
 			if f := d.briefs(id, 1); len(f) > 0 {
 				b.Place = f[0].Place
 			}
@@ -288,7 +311,19 @@ func (d *DB) questStep(c *Char, id int, q *fQuest, alt bool) QStep {
 		return s
 	}
 	s.Start, s.End = d.refs(q.Starts), d.refs(q.Ends)
-	for _, o := range q.Objectives {
+	ob := q.Objectives
+	if g := guide().Quests[strconv.Itoa(id)]; g != nil { // gaps of the first source
+		if len(ob) == 0 {
+			ob = g.Ob
+		}
+		if s.Start == nil {
+			s.Start = d.refs(g.Start)
+		}
+		if s.End == nil {
+			s.End = d.refs(g.End)
+		}
+	}
+	for _, o := range ob {
 		if len(o) < 2 {
 			continue
 		}
@@ -354,6 +389,9 @@ func (d *DB) questReqs(c *Char, steps []QStep) []Req {
 			continue
 		}
 		x := d.de.Questx[strconv.Itoa(s.ID)]
+		if g := guide().Quests[strconv.Itoa(s.ID)]; g != nil && len(x.Rep) == 0 {
+			x.Rep = g.Rep // to hand it in
+		}
 		if len(x.Sk) == 2 {
 			out = append(out, d.skillReq(c, x.Sk[0], x.Sk[1]))
 		}
@@ -509,11 +547,24 @@ func (d *DB) access(c *Char, x drop) []Req {
 	return nil
 }
 
-func dungeonOf(in *fInst, boss int) *Dungeon {
+func lookOf(npc int) int { return guide().Look[strconv.Itoa(npc)] }
+
+func (d *DB) dungeonOf(in *fInst, boss int) *Dungeon {
 	if in == nil {
 		return nil
 	}
 	x := &Dungeon{Map: in.Map, Name: nm(in.Name, in.Names["deDE"]), Min: in.Min, Max: in.Max, Raid: in.Kind == "raid", Size: in.Sizes}
+	x.Inst = in.Name
+	if g := guide().Inst[in.Name]; g != nil {
+		x.Art = g.Load != 0
+		if z := d.areaName(g.Zone); z.En != "" {
+			x.Zone = &z
+		}
+	}
+	if boss >= 0 {
+		b := in.Bosses[boss]
+		x.Boss = &DBoss{boss, nm(b.Name, b.Names["deDE"]), b.Kind, b.look(), b.Encounter}
+	}
 	if boss >= 0 && x.Raid && in.Bosses[boss].Kind == "boss" { // only raids are listed in the order they are fought
 		for i, b := range in.Bosses {
 			if b.Kind == "boss" {
@@ -572,7 +623,7 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 			if len(q.Instances) > 0 {
 				for _, in := range d.l.Instances {
 					if in.Map == q.Instances[0] {
-						w.Dungeon = dungeonOf(in, -1)
+						w.Dungeon = d.dungeonOf(in, -1)
 						break
 					}
 				}
@@ -588,7 +639,7 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 	}
 	// vendors
 	for _, v := range d.vendors[item] {
-		w := Way{T: "vendor", ID: v.npc, Price: v.price, Reals: v.reals, Reqs: []Req{}}
+		w := Way{T: "vendor", ID: v.npc, Price: v.price, Reals: v.reals, Look: lookOf(v.npc), Reqs: []Req{}}
 		if w.Price == 0 && v.reals == 0 {
 			w.Price = d.de.Prices[strconv.Itoa(item)]
 		}
@@ -685,7 +736,13 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 	for _, x := range d.drops[item] {
 		d.missingDrop(x)
 		w := Way{T: "drop", ID: x.id, Name: x.name, Kind: x.kind, Chance: x.chance, Seen: x.seen, Conf: x.conf, Lo: x.lo, Hi: x.hi,
-			Rank: x.rank, Place: d.dropPlace(x), Dungeon: dungeonOf(x.inst, x.boss), Reqs: []Req{}, Closed: x.closed}
+			Rank: x.rank, Place: d.dropPlace(x), Dungeon: d.dungeonOf(x.inst, x.boss), Reqs: []Req{}, Closed: x.closed}
+		if x.kind == "npc" {
+			w.Look = lookOf(x.id)
+		}
+		if w.Look == 0 && w.Dungeon != nil && w.Dungeon.Boss != nil {
+			w.Look = w.Dungeon.Boss.Look
+		}
 		if x.kind == "npc" && x.bkind == "rare" {
 			w.Rank = 4
 		}
@@ -932,7 +989,7 @@ func (d *DB) view(c *Char, id int) *ItemView {
 		}
 	}
 	switch {
-	case v.Owned >= max(1, v.Need):
+	case v.Owned >= max(1, v.Need), v.Got > 0:
 		v.State = "owned"
 	case len(v.Ways) == 0 && (v.Vendor > 0 || len(v.Zones) > 0): // materials with a zone or a vendor, but no single source
 		v.State = "ready"
@@ -970,6 +1027,7 @@ func (d *DB) how(id int) string {
 }
 
 func (v *ItemView) onList(e Entry) {
+	v.Got = e.G
 	v.OnList, v.Added, v.List, v.Need = true, e.T, e.L, e.N
 }
 

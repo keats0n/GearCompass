@@ -54,6 +54,10 @@ type App struct {
 	restart  bool // the game must be restarted to see new addon files
 	lastData []byte
 	names    *names
+	art      art
+	live     Live
+	game     bool                // the game's window is there
+	overs    map[string]*overlay // character -> news from the strip
 }
 
 func (a *App) save() {
@@ -84,6 +88,13 @@ func (a *App) reload() {
 		a.svErr = err.Error()
 	}
 	a.sv = sv
+	for k, o := range a.overs {
+		if c := sv.chars[k]; c == nil || int64(c.Updated) > o.t.Unix() { // the game has saved since
+			delete(a.overs, k)
+		} else {
+			o.lay(c)
+		}
+	}
 	if sv.addon == version {
 		a.restart = false
 	}
@@ -108,7 +119,7 @@ func (a *App) writeAppData() {
 			a.lastData = data
 		}
 	}
-	b := a.db.appData(a.sv.chars, a.cfg.Ops, a.cfg.NoLog)
+	b := a.db.appData(a.sv.chars, a.cfg.Ops, a.cfg.NoLog, a.cfg.Live)
 	if string(b) == a.written {
 		return
 	}
@@ -356,7 +367,7 @@ func (a *App) state(key, lo string) map[string]any {
 	}
 	return map[string]any{"los": los, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
-		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
+		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "live": a.cfg.Live, "strip": time.Since(a.live.strip) < 5*time.Second, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
 }
 
@@ -433,7 +444,7 @@ func (a *App) routes(port string) http.Handler {
 		lo := chosen(r, c)
 		var here *Name
 		if in := a.db.instance(a.here); a.here != "" && in != nil {
-			here = &dungeonOf(in, -1).Name
+			here = &a.db.dungeonOf(in, -1).Name
 		}
 		q := a.db.quick(c, lo.r)
 		sort.SliceStable(q, func(i, j int) bool { return q[i].Gain.V/q[i].Effort > q[j].Gain.V/q[j].Effort })
@@ -505,9 +516,9 @@ func (a *App) routes(port string) http.Handler {
 		}
 		c := a.char(q.Get("char"))
 		if c == nil {
-			return a.db.instView(nil, nil, in)
+			return a.db.instView(nil, nil, in, q.Get("all") != "")
 		}
-		return a.db.instView(c, chosen(r, c).r, in)
+		return a.db.instView(c, chosen(r, c).r, in, q.Get("all") != "")
 	})
 	view("/api/character", func(r *http.Request) any {
 		c := a.char(r.URL.Query().Get("char"))
@@ -524,9 +535,23 @@ func (a *App) routes(port string) http.Handler {
 		return map[string]any{"gear": c.HasGear, "tree": c.Tree, "points": c.Points, "builds": all, "chosen": a.cfg.Specs[c.Key], "main": nm(main[0].N, main[0].De),
 			"low": c.Level < 60, "bank": len(c.Bank), "asked": c.HasSets, "unit": unit(lo), "slots": a.db.character(lo.r, c.Look), "slot": slot, "ups": a.db.slotUps(c, lo.r, slot)}
 	})
+	get("/api/live", func(r *http.Request) any {
+		v := a.live.view(time.Now())
+		v["on"], v["game"] = a.cfg.Live, a.game
+		return v
+	})
+	get("/api/floorplan", func(r *http.Request) any {
+		if p := a.db.floorplan(r.URL.Query().Get("key")); p != nil {
+			return p
+		}
+		return map[string]string{"error": "gone"}
+	})
 	m.HandleFunc("GET /icon/{id}", a.serveIcon)
 	m.HandleFunc("GET /map/{id}", a.serveMap)
 	m.HandleFunc("GET /pic/{id}", a.servePic)
+	m.HandleFunc("GET /game/load/{map}", a.serveLoad)
+	m.HandleFunc("GET /game/floor/{id}", a.serveFloor)
+	m.HandleFunc("GET /npc/{id}", a.serveModelPic)
 	m.HandleFunc("GET /slot/{name}", a.serveSlot)
 	var picking atomic.Bool
 	m.HandleFunc("POST /api/pick", func(w http.ResponseWriter, r *http.Request) { // stays open as long as the dialog, so without the lock
@@ -557,6 +582,18 @@ func (a *App) routes(port string) http.Handler {
 		}
 		lo := chosen(r, c)
 		return map[string]any{"items": a.db.quick(c, lo.r), "unit": unit(lo), "money": c.Money, "scanned": len(c.Scanned) > 0}
+	})
+	view("/api/quest", func(r *http.Request) any {
+		q := r.URL.Query()
+		c := a.char(q.Get("char"))
+		var rt *Rater
+		if c != nil {
+			rt = chosen(r, c).r
+		}
+		if v := a.db.questView(c, rt, atoi(q.Get("id")), atoi(q.Get("goal"))); v != nil {
+			return v
+		}
+		return map[string]string{"error": "gone"}
 	})
 	view("/api/bis", func(r *http.Request) any {
 		q := r.URL.Query()
@@ -628,6 +665,7 @@ func (a *App) routes(port string) http.Handler {
 		Set   string     `json:"set"`  // a saved gear set ...
 		Spec  *string    `json:"spec"` // ... and the specialization it is for
 		Log   *bool      `json:"log"`
+		Live  *bool      `json:"live"`
 		Repo  *string    `json:"repo"`
 		Theme string     `json:"theme"`
 	}
@@ -804,6 +842,10 @@ func (a *App) routes(port string) http.Handler {
 			a.here = ""
 			a.writeAppData()
 		}
+		if b.Live != nil {
+			a.cfg.Live = *b.Live
+			a.writeAppData()
+		}
 		if b.Repo != nil {
 			if a.cfg.Repo = cleanRepo(*b.Repo); a.cfg.Repo == "" && *b.Repo != "" {
 				return fmt.Errorf("badrepo")
@@ -966,6 +1008,7 @@ func main() {
 	a.reload()
 	go a.watch()
 	go a.watchLog()
+	go a.watchStrip()
 	if !*offline {
 		go a.keepFresh()
 	}

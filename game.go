@@ -36,6 +36,7 @@ type Entry struct {
 	T int    `json:"t"`
 	L string `json:"l,omitempty"`
 	N int    `json:"n,omitempty"`
+	G int    `json:"g,omitempty"` // when it was won or found; it then counts as done, wherever it is now
 }
 
 // Local is the list of somebody who has not connected the game yet.
@@ -55,6 +56,7 @@ type Config struct {
 	Sets  map[string]map[string]string `json:"sets,omitempty"` // character -> saved gear set -> specialization
 	Mats  map[string][]int             `json:"mats,omitempty"` // character -> recipes whose materials were put on a list
 	NoLog bool                         `json:"noLog"`          // do not use the combat log
+	Live  bool                         `json:"live,omitempty"` // the addon draws its strip and the app reads it
 	Theme string                       `json:"theme"`
 	Repo  string                       `json:"repo"` // where updates come from, if the build does not say
 }
@@ -311,10 +313,14 @@ func readSaved(files []string, good map[string][]byte) (*saved, error) {
 				for i, p := range strings.SplitN(str(t["points"]), ",", 3) {
 					c.Points[i] = atoi(p)
 				}
-				c.Extra = map[int]map[string]float64{}
+				c.Extra, c.Names = map[int]map[string]float64{}, map[int]string{}
 				for id, e := range tab(t["extra"]) {
 					m := map[string]float64{}
 					for k, n := range tab(e) {
+						if s, ok := n.(string); ok && k == "n" {
+							c.Names[atoi(id)] = s
+							continue
+						}
 						m[k], _ = n.(float64)
 					}
 					c.Extra[atoi(id)] = m
@@ -323,7 +329,14 @@ func readSaved(files []string, good map[string][]byte) (*saved, error) {
 				c.Side = map[string]int{"Alliance": 1, "Horde": 2}[c.Faction]
 				for i, e := range tab(t["list"]) {
 					e := tab(e)
-					c.List[atoi(i)] = Entry{num(e["t"]), str(e["l"]), num(e["n"])}
+					c.List[atoi(i)] = Entry{num(e["t"]), str(e["l"]), num(e["n"]), num(e["g"])}
+				}
+				c.Prog = map[int][]QProg{}
+				for id, l := range tab(t["prog"]) {
+					l := tab(l)
+					for i := 1; i <= len(l); i++ {
+						c.Prog[atoi(id)] = append(c.Prog[atoi(id)], progress(str(l[strconv.Itoa(i)])))
+					}
 				}
 				c.HasSets = t["sets"] != nil
 				sets := tab(t["sets"])
@@ -565,10 +578,10 @@ func (v *ItemView) short(de bool) string {
 }
 
 // appData is the file the addon reads on the next interface reload.
-func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool) []byte {
+func (d *DB) appData(chars map[string]*Char, ops []Op, noLog, live bool) []byte {
 	var b bytes.Buffer
 	b.WriteString("-- Written by the GearCompass app. Do not edit.\nGearCompass_AppData = {\n")
-	fmt.Fprintf(&b, "log = %t,\nops = {\n", !noLog)
+	fmt.Fprintf(&b, "log = %t,\nlive = %t,\nops = {\n", !noLog, live)
 	for _, o := range ops {
 		fmt.Fprintf(&b, "{ id = %d, char = %s, item = %d, op = %s, t = %d, l = %s, n = %d, to = %s },\n", o.ID, luaQuote(o.Char), o.Item, luaQuote(o.Op), o.T, luaQuote(o.List), o.N, luaQuote(o.To))
 	}
@@ -611,7 +624,24 @@ func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool) []byte {
 			for _, m := range v.MapHints {
 				maps = append(maps, strconv.Itoa(m))
 			}
-			fmt.Fprintf(&b, "[%d] = { de = %s, en = %s, m = { %s } },\n", id, luaQuote(v.short(true)), luaQuote(v.short(false)), strings.Join(maps, ", "))
+			fmt.Fprintf(&b, "[%d] = { de = %s, en = %s, m = { %s }", id, luaQuote(v.short(true)), luaQuote(v.short(false)), strings.Join(maps, ", "))
+			if len(v.Ways) > 0 { // where to sort it in
+				w := v.Ways[0]
+				k := w.T
+				if k == "drop" && w.Dungeon == nil {
+					k = map[bool]string{true: "world", false: "mob"}[w.Kind == "world"]
+				}
+				fmt.Fprintf(&b, ", k = %s", luaQuote(k))
+				if g := w.Dungeon; g != nil {
+					fmt.Fprintf(&b, ", z = %s, zd = %s", luaQuote(g.Name.En), luaQuote(g.Name.De))
+					if g.Boss != nil {
+						fmt.Fprintf(&b, ", i = %s, b = %d, be = %s, bd = %s, bk = %s, look = %d, c = %s", luaQuote(g.Inst), g.Boss.N, luaQuote(g.Boss.Name.En), luaQuote(g.Boss.Name.De), luaQuote(g.Boss.Kind), g.Boss.Look, strconv.FormatFloat(w.Chance, 'f', -1, 64))
+					}
+				} else if w.Place != nil {
+					fmt.Fprintf(&b, ", z = %s, zd = %s", luaQuote(w.Place.Zone.En), luaQuote(w.Place.Zone.De))
+				}
+			}
+			b.WriteString(" },\n")
 		}
 	}
 	list := func(m map[int]bool) string {

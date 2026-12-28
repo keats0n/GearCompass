@@ -22,7 +22,7 @@ local function widget(kind, parent)
   function m:GetWidth() return 140 end
   function m:GetFrameLevel() return self.set.SetFrameLevel and self.set.SetFrameLevel[1] or self.parent and self.parent:GetFrameLevel() + 1 or 0 end
   function m:GetEffectiveScale() return 1 end
-  function m:IsMouseOver() return false end
+  function m:IsMouseOver() return SIM.over ~= nil and SIM.over == self end
   function m:SetFont(f, s) self.set.SetFont = { f, s }; return true end
   function m:GetFont() return unpack(self.set.SetFont or {}) end
   function m:SetPoint(...) self.points[#self.points + 1] = { n = select("#", ...), ... } end
@@ -35,13 +35,35 @@ local function widget(kind, parent)
   function m:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
   function m:AddMessage(t) log[#log + 1] = t end
   function m:AddLine(t) assert(type(t) == "string"); log[#log + 1] = "TIP " .. t end
-  for _, n in ipairs({ "SetFontObject","SetTextColor","SetShadowColor","SetShadowOffset","CopyFontObject","SetVertexColor","SetAlpha","EnableMouseWheel","SetSize","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetWidth","SetHeight","SetFrameLevel","SetTexCoord","SetHighlightTexture","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled","SetNumeric","RegisterForClicks" }) do if not m[n] then m[n] = function(self, ...) self.set[n] = { ... }; if n == "SetText" then return end end end end
+  -- in the real client the alpha of SetVertexColor and SetAlpha are the same thing: the later call wins
+  function m:SetVertexColor(r, g, b, a) local v = self.set.SetVertexColor; self.set.SetVertexColor = { r, g, b, a or v and v[4] or 1 } end
+  function m:SetAlpha(a) self.set.SetAlpha = { a }; if self.kind == "Texture" then local v = self.set.SetVertexColor or { 1, 1, 1 }; v[4] = a; self.set.SetVertexColor = v end end
+  function m:GetRight() return 900 end
+  function m:GetCenter() return self == UIParent and 683 or SIM.center or 1000, 400 end
+  function m:SetDisplayInfo(d) assert(type(d) == "number"); self.model = d end
+  function m:CreateAnimationGroup() return setmetatable({}, { __index = function() return function() return setmetatable({}, { __index = function() return noop end }) end end }) end
+  for _, n in ipairs({ "SetFontObject","SetTextColor","SetShadowColor","SetShadowOffset","CopyFontObject","EnableMouseWheel","SetSize","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetWidth","SetHeight","SetFrameLevel","SetTexCoord","SetHighlightTexture","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled","SetNumeric","RegisterForClicks","SetScale","SetPortraitZoom","SetFacing","SetSnapToPixelGrid","SetTexelSnappingBias" }) do if not m[n] then m[n] = function(self, ...) self.set[n] = { ... }; if n == "SetText" then return end end end end
   return setmetatable(w, { __index = function(_, k) local f = m[k]; if not f and k:match("^%u") then error("widget method missing: " .. k) end; return f end })
 end
 SIM_EVENTS, SIM_TIMERS, SIM_HOOKS = {}, {}, {}
 function CreateFont(name) local w = widget("Font"); _G[name] = w; return w end
 function CreateFrame(kind, name, parent, tpl) local w = widget(kind, parent); if name then _G[name] = w end; return w end
 UIParent, Minimap, GameTooltip, DEFAULT_CHAT_FRAME = widget("Frame"), widget("Frame"), widget("Frame"), widget("Frame")
+WorldFrame, LootFrame, GroupLootFrame1 = widget("Frame"), widget("Frame", UIParent), widget("Frame", UIParent)
+LootFrame.shown, GroupLootFrame1.shown = false, false
+function GetPhysicalScreenSize() return 1920, 1080 end
+function SetPortraitTextureFromCreatureDisplayID(t, d) assert(type(d) == "number"); t.face = d end
+function GameTooltip_ShowCompareItem() SIM.compared = (SIM.compared or 0) + 1 end
+function PlaySound(s) assert(type(s) == "number"); SIM.sound = s end
+function GetMinimapZoneText() return SIM.room or "" end
+function GetPlayerFacing() return SIM.face end
+function UnitAffectingCombat() return SIM.combat or false end
+function UnitIsDeadOrGhost() return false end
+function IsResting() return false end
+function GetLootRollItemLink(r) return SIM.rolls[r] and "|cff0070dd|Hitem:" .. SIM.rolls[r] .. "::::::::60:::::|h[x]|h|r" end
+function GetNumLootItems() return #(SIM.lootw or {}) end
+function GetLootSlotLink(i) return "|cff0070dd|Hitem:" .. SIM.lootw[i] .. "::::::::60:::::|h[x]|h|r" end
+bit = bit or { bxor = function(a, b) local r, p = 0, 1; while a > 0 or b > 0 do local x, y = a % 2, b % 2; if x ~= y then r = r + p end; a, b, p = (a - x) / 2, (b - y) / 2, p * 2 end return r end }
 UISpecialFrames, SlashCmdList, LEVEL = {}, {}, "Stufe"
 ITEM_QUALITY_COLORS = {}; for i = 0, 7 do ITEM_QUALITY_COLORS[i] = { hex = "|cff00000" .. i } end
 Enum = { TooltipDataType = { Item = 0 } }
@@ -67,7 +89,8 @@ function GetMoney() return 123456 end
 function GetPVPLifetimeStats() return 10, 0 end
 function GetInstanceInfo() return SIM.zone, SIM.zone and "party" or "none", 1, "", 5, 0, false, SIM.map end
 function GetInventoryItemID(_, s) return SIM.equip[s] end
-function GetInventoryItemLink(_, s) local i = SIM.equip[s]; return i and "|Hitem:" .. i .. "::::::" .. (SIM.suffix[i] and "1200" or "") .. ":1:60|h[x]|h" end
+function GetInventoryItemLink(_, s) local i = SIM.equip[s]; return i and SIM_LINK(i) end
+function SIM_LINK(i) return "|cff1eff00|Hitem:" .. i .. (SIM.suffix[i] and "::::::::60:::::1:12761" or "::::::::60:::::") .. "|h[" .. (SIM.suffix[i] and SIM.suffix[i].name or "x") .. "]|h|r" end
 function LoggingCombat(v) if v == false or v and (SIM.t or 0) >= 10 then SIM.logging = v end; if v ~= nil then SIM.logcalls = (SIM.logcalls or 0) + 1 end return SIM.logging end
 C_ClassTalents = { GetActiveConfigID = function() return 7 end }
 C_Traits = { GetNodeInfo = function(_, n) return { ID = n, ranksPurchased = SIM.talents[n] or 0 } end }
@@ -77,6 +100,7 @@ function GetProfessionInfo(i) return "x", 1, 1, 300, 0, 0, 165 end
 function GetCursorInfo() end function ClearCursor() end function GetCursorPosition() return 0, 0 end
 function ReloadUI() SIM.reloaded = true end
 C_QuestLog = { GetAllCompletedQuestIDs = function() return SIM.done end, IsQuestFlaggedCompleted = function(q) for _, d in ipairs(SIM.done) do if d == q then return true end end return false end, GetNumQuestLogEntries = function() return #SIM.log + 1 end,
+  GetQuestObjectives = function(id) return SIM.prog and SIM.prog[id] or {} end,
   GetInfo = function(i) if i == 1 then return { isHeader = true } end; return { questID = SIM.log[i - 1] } end }
 C_SkillInfo = { GetSkillLineInfoByID = function(id) local r = SIM.skills[id]; return r and { skillID = id, rank = r, maxRank = 300 } end }
 C_Reputation = { GetFactionDataByID = function(id) local r = SIM.rep[id]; return r and { factionID = id, currentStanding = r } end }
@@ -86,13 +110,19 @@ C_EquipmentSet = { GetEquipmentSetIDs = function() local l = {}; for i in ipairs
   GetEquipmentSetAssignedSpec = function(id) return SIM.sets[id / 2 + 1].spec end }
 C_SpellBook = { IsSpellKnown = function() return false end }
 C_Container = { GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end,
-  GetContainerItemID = function(_, s) return SIM.bag[s] and SIM.bag[s][1] end, GetContainerItemInfo = function(_, s) return { stackCount = SIM.bag[s][2], hyperlink = "|Hitem:" .. SIM.bag[s][1] .. ":::::::::::|h" } end }
+  GetContainerItemID = function(_, s) return SIM.bag[s] and SIM.bag[s][1] end, GetContainerItemInfo = function(_, s) return { stackCount = SIM.bag[s][2], hyperlink = SIM_LINK(SIM.bag[s][1]) } end }
 C_Item = { GetItemCount = function(id, bank)
     local n = bank and SIM.bank[id] or 0
     for _, b in pairs(SIM.bag) do if b[1] == id then n = n + b[2] end end
     for _, e in pairs(SIM.equip) do if e == id then n = n + 1 end end
     return n
-  end, GetItemStats = function(link) return SIM.suffix[tonumber(link:match("item:(%d+)"))] end, GetItemInfo = function() end, RequestLoadItemDataByID = noop, GetItemIconByID = function() return 1 end }
+  end, GetItemStats = function(link) -- the plain item does not have what the ending adds
+    local s = SIM.suffix[tonumber(link:match("item:(%d+)"))]
+    if not s or not link:find(":12761") then return { ITEM_MOD_STAMINA_SHORT = s and s.plain } end
+    local o = {}
+    for k, v in pairs(s) do if k:find("^ITEM_") then o[k] = v + (k == "ITEM_MOD_STAMINA_SHORT" and s.plain or 0) end end
+    return o
+  end, GetItemInfo = function() end, RequestLoadItemDataByID = noop, GetItemIconByID = function() return 1 end }
 C_TradeSkillUI = { IsTradeSkillLinked = function() return false end, IsNPCCrafting = function() return false end, GetBaseProfessionInfo = function() return { professionID = 165 } end,
   GetAllRecipeIDs = function() return { 19084, 19107 } end, GetRecipeInfo = function(id) return { learned = id == 19107 } end }
 C_AddOns = { GetAddOnMetadata = function() return SIM.version end }

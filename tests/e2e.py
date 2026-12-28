@@ -5,7 +5,8 @@ T='/tmp/gctest'; shutil.rmtree(T,ignore_errors=True)
 wow=f'{T}/World of Warcraft'; fl=f'{wow}/_forever_'; os.makedirs(f'{fl}/Interface/AddOns'); os.makedirs(f'{wow}/_retail_')
 svp=f'{fl}/WTF/Account/123#1/SavedVariables'; os.makedirs(svp); sv=f'{svp}/GearCompass.lua'
 ad=f'{fl}/Interface/AddOns/GearCompass'; PORT='47999'
-p=subprocess.Popen([BIN,'-no-window','-offline','-dir',f'{T}/cfg','-port',PORT])
+STRIP=f'{T}/strip.raw'
+p=subprocess.Popen([BIN,'-no-window','-offline','-dir',f'{T}/cfg','-port',PORT,'-strip',STRIP])
 U=f'http://127.0.0.1:{PORT}/api/'
 def get(x): return json.load(urllib.request.urlopen(U+x))
 def post(x,b,hd={'X-GearCompass':'1'}): return json.load(urllib.request.urlopen(urllib.request.Request(U+x,json.dumps(b).encode(),{'Content-Type':'application/json',**hd})))
@@ -22,13 +23,13 @@ ok(post('op',{'char':s['char'],'op':'import'}).get('error')=='nochar' and get('s
 ok(post('settings',{'wowDir':f'{wow}/_retail_'}).get('error')=='wrongflavor','rejects another WoW version')
 ok(post('settings',{'wowDir':'/nope'}).get('error')=='nofolder','rejects a missing folder')
 ok(post('settings',{'wowDir':f'"{wow}"'}).get('ok'),'takes the WoW folder')
-ok(post('install',{}).get('ok') and sorted(os.listdir(ad))==['AppData.lua','Core.lua','Data.lua','GearCompass.toc','ItemIndex.lua','Look.lua','Talents.lua','UI.lua','Upgrades.lua','media'],'installs the addon')
+ok(post('install',{}).get('ok') and sorted(os.listdir(ad))==['Alert.lua','AppData.lua','Core.lua','Data.lua','GearCompass.toc','ItemIndex.lua','Live.lua','Look.lua','Talents.lua','UI.lua','Upgrades.lua','media'],'installs the addon')
 try: post('op',{'char':'x','items':[1],'op':'add'},{}); ok(False,'csrf')
 except urllib.error.HTTPError as e: ok(e.code==403,'refuses requests from other web pages')
 try: urllib.request.urlopen(urllib.request.Request(U+'state',headers={'Host':'evil.example'})); ok(False,'host')
 except urllib.error.HTTPError as e: ok(e.code==403,'refuses foreign host names')
 
-SIM='''SIM={version="'''+open(HERE+'/../version.txt').read().strip()+'''",now=%d,level=56,mod=false,equip={[1]=13404,[5]=8126,[7]=9291,[8]=12555,[16]=943,[11]=13098,[12]=9533,[15]=12552,[13]=11815},suffix={[8126]={ITEM_MOD_AGILITY_SHORT=20,ITEM_MOD_STAMINA_SHORT=19}},
+SIM='''SIM={version="'''+open(HERE+'/../version.txt').read().strip()+'''",now=%d,level=56,mod=false,equip={[1]=13404,[5]=8126,[7]=9291,[8]=12555,[16]=943,[11]=13098,[12]=9533,[15]=12552,[13]=11815},suffix={[8126]={ITEM_MOD_AGILITY_SHORT=20,ITEM_MOD_STAMINA_SHORT=19,plain=3,name="Myrmidon's Breastplate of the Monkey"}},
  talents={[104773]=1,[104757]=5},spells={},done={4903,4941,4974},log={6566},skills={[165]=285,[185]=300,[129]=300},rep={[529]=5200,[2819]=0,[270]=0},
  bag={[1]={8170,22},[2]={14341,1},[3]={7146,1},[4]={12927,1},[5]={18380,1}},bank={[15417]=9,[12590]=1,[13098]=0,[2244]=1}}'''%int(time.time())
 def client(saved):
@@ -193,14 +194,60 @@ L4.execute('SlashCmdList.GEARCOMPASS("")'); L4.execute('SIM.zone=nil; SIM_FIRE("
 ok(L4.eval('SIM.logging')==False,'combat log stops on leaving')
 # ---- the app follows the combat log
 os.makedirs(fl+'/Logs',exist_ok=True); lg=fl+'/Logs/WoWCombatLog-122826_050000.txt'
-open(lg,'w').write('12/28/2026 05:00:00.000  COMBAT_LOG_VERSION,22\n'); time.sleep(2.5); ok(get('state')['here']=='','no place yet')
-open(lg,'a').write('12/28/2026 05:01:00.000  SPELL_DAMAGE,Player-1-2,"x",0x511,0x0,Creature-0-4442-329-12345-11032-00001,"Malor",0x10a48\n'); 
-for _ in range(20):
-    time.sleep(.3)
-    if get('state')['here']: break
-ok(get('state')['here']=='Stratholme (Main Gate)','app recognises the wing from the creatures: '+get('state')['here'])
-open(lg,'a').write('12/28/2026 05:02:00.000  ZONE_CHANGE,1,"Kalimdor",0\n'); time.sleep(2.5); ok(get('state')['here']=='','app notices leaving')
-if SERVE: open(lg,'a').write('12/28/2026 05:03:00.000  ZONE_CHANGE,229,"Blackrock Spire",1\n'); time.sleep(2.5)
+def stamp(d=0): t=time.localtime(time.time()+d); z=-time.timezone/3600+t.tm_isdst; return time.strftime('%-m/%-d/%Y %H:%M:%S.500',t)+('%+g'%z)
+def logs(*l,d=0): open(lg,'a').write(''.join(stamp(d)+'  '+x+'\n' for x in l))
+def until(f,n=40):
+    for _ in range(n):
+        v=get('live')
+        if f(v): return v
+        time.sleep(.1)
+    return v
+open(lg,'w').write(stamp()+'  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,18\n'); time.sleep(1.3); ok(get('state')['here']=='','no place yet')
+logs('SPELL_DAMAGE,Player-1-2,"x",0x511,0x0,Creature-0-4442-329-12345-11032-00001,"Malor",0x10a48,0x0,1,"y",0x1')
+v=until(lambda v:v['inst']); ok(get('state')['here']=='Stratholme (Main Gate)','app recognises the wing from the creatures: '+v['inst'])
+logs('ZONE_CHANGE,1,"Kalimdor",0'); until(lambda v:not v['inst']); ok(get('state')['here']=='','app notices leaving')
+# walking through Upper Blackrock Spire: x is north, y is west
+import gzip; plan=json.load(gzip.open(HERE+'/../data/guide.json.gz'))['inst']['Upper Blackrock Spire']; pl=get('floorplan?key=Upper%20Blackrock%20Spire'); ok(len(pl['floors'])==3 and any(z['look'] and z['name']['en']=='The Beast' for z in pl['stops']),'plan of a dungeon for the map'); top=next(f for f in plan['floors'] if f['n']=='Blackrock Stadium'); beast=next(z for z in plan['stops'] if z['n']=='The Beast'); w=top['w']
+def world(u,v): return w[2]-v*(w[2]-w[0]), w[3]-u*(w[3]-w[1])
+def adv(me,u,v,face=1.5): x,y=world(u,v); return f'{me},0000000000000000,4000,4000,100,200,1000,0,0,0,0,3000,3000,0,{x:.2f},{y:.2f},0,{face},60'
+logs('ZONE_CHANGE,229,"Blackrock Spire",1','ENCOUNTER_START,3062,"Pyroguard Emberseer",1,10,229','ENCOUNTER_END,3062,"Pyroguard Emberseer",1,10,1,90000')
+v=until(lambda v:3062 in v['down']); ok(v['inst']=='Upper Blackrock Spire' and v['down']==[3062] and v['fight']==0 and v['next']==[3063],'a kill in the log: '+str(v['down'])+', next '+str(v['next']))
+way=next(p for p in plan['paths'] if p['f']==top['id'])['p']
+logs(*['SPELL_CAST_SUCCESS,Player-1-2,"x, y",0x511,0x0,0000000000000000,nil,0x80000000,0x80000000,331,"Healing Wave",0x8,'+adv('Player-1-2',way[i],way[i+1]) for i in range(0,40,2)],'SWING_DAMAGE,Player-1-9,"z",0x512,0x0,Creature-0-1-229-1-10430-0,"The Beast",0x10a48,0x0,'+adv('Player-1-9',beast['x'],beast['y'])+',5,5,-1,1,0,0,0,nil,nil,nil')
+v=until(lambda v:v.get('group')); q=v['pos']; ok(q['f']==top['id'] and q['exact'] and abs(q['x']-way[38])<.002 and abs(q['y']-way[39])<.002 and len(v['trail'][str(top['id'])])>8 and abs(v['group'][0]['x']-beast['x'])<.002 and v['face']==1.5,'places of the log land on the map, the way is remembered, the group too')
+# ---- the strip: the app reads what the addon draws
+ok(get('live')['on']==False and post('settings',{'live':True}).get('ok') and 'live = true' in open(f'{ad}/AppData.lua').read(),'the live link is off until it is wanted')
+L6,ns6=client(open(sv).read()); ok(ns6.isLive(),'then the addon draws its strip')
+def frame():
+    st=L6.globals().GearCompassStrip; W6,H6,b=580,28,bytearray(b'\x60'*(580*28)); k=list(st.kids.values()); ok(len(k)==384,'strip has all squares') if len(k)!=384 else None
+    for i,c in enumerate(k):
+        g=int(c.set['SetColorTexture'][1]*255+.5)
+        for y in range(3): o=(i//96*3+y)*W6+i%96*3; b[o:o+3]=bytes([g])*3
+    open(STRIP+'.t','wb').write(b); os.replace(STRIP+'.t',STRIP)
+def play(n=1):
+    for _ in range(n): L6.execute('SIM_RUNTIMERS()'); frame(); time.sleep(.09)
+def show(f,n=120):
+    for _ in range(n):
+        play(); v=get('live')
+        if f(v): return v
+    return v
+L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM.room="Rookery"; SIM.level=60; SIM.face=3; SIM_FIRE("PLAYER_ENTERING_WORLD")')
+v=show(lambda v:v['strip'] and v['inst']); ok(v['strip'] and v['game'] and v['inst']=='Upper Blackrock Spire','the app reads the strip: '+str(v.get('room')))
+L6.execute('SIM.room="Schwarzfelsstadion"'); room=next(r for r in plan['rooms'] if r['n']=='Blackrock Stadium'); L6.execute('SIM.room="%s"'%room['de']); v=show(lambda v:v.get('room')); ok(v.get('room',{}).get('en')=='Blackrock Stadium' and v['pos']['f']==top['id'],'the room is known at once, in German too: '+str(v.get('room')))
+L6.execute('SIM_FIRE("ENCOUNTER_START",3068,"The Beast",1,10)'); v=show(lambda v:v['fight']); ok(v['fight']==3068 and abs(v['pos']['x']-beast['x'])<.3,'a pull shows at once')
+L6.execute('SIM_FIRE("ENCOUNTER_END",3068,"The Beast",1,10,1)'); v=show(lambda v:3068 in v['down']); ok(v['fight']==0 and 3068 in v['down'] and 3062 in v['down'],'and so does the kill: '+str(v['down']))
+L6.execute('SIM.log={6566,4862}; SIM.prog={[4862]={{text="Spire Spider Egg: 3/15",numFulfilled=3,numRequired=15}}}'); play(60); q=get('quest?id=4862&char='+key_q); ok(q['s']=='log' and q['prog'][0]['have']==3 and q['prog'][0]['need']==15,'a new quest shows as accepted, with its progress')
+L6.execute('SIM.log={6566}; SIM.done[#SIM.done+1]=4862; SIM_FIRE("QUEST_TURNED_IN",4862)'); play(60); ok(get('quest?id=4862&char='+key_q)['s']=='done','and as done once it is handed in')
+L6.execute('SIM.equip[1]=22315; SIM_FIRE("PLAYER_EQUIPMENT_CHANGED")'); play(45); ch=get('character?char='+key_q); ok(next(z for z in ch['slots'] if z['slot']==1).get('id')==22315,'changed gear arrives without a reload')
+ns6.add(12968,True); play(45); s=get('state'); ok(any(i['id']==12968 for i in s['items']),'so does what is put on the list')
+L6.execute('SIM.rolls={[7]=12968}; GroupLootFrame1.shown=true; GroupLootFrame1.rollID=7; SIM_FIRE("START_LOOT_ROLL",7,60000)'); play(6); al=[k for k in L6.globals().UIParent.kids.values() if k.kind=='Button' and k.shown and k.star]
+ok(len(al)==1 and al[0].id==12968 and al[0].points[1][2].nr==L6.globals().GroupLootFrame1.nr and L6.eval('SIM.sound'),'an item from the list is rolled for: banner next to the window'); ok(get('live')['loot']==[12968],'and the app shows it')
+L6.execute('SIM_FIRE("CANCEL_LOOT_ROLL",7)'); ok(not al[0].shown,'banner goes with the window'); L6.execute('SIM.bag[7]={12968,1}; SIM_FIRE("BAG_UPDATE_DELAYED")'); play(45)
+i=next(i for i in get('state')['items'] if i['id']==12968); ok(i['state']=='owned' and i.get('got'),'won: it is ticked off in the app as well')
+L6.execute('SIM.bag[7]=nil; SIM_FIRE("BAG_UPDATE_DELAYED"); SIM_RUNTIMERS()'); ok(ns6.done(12968),'and stays so when it is gone from the bags'); save(L6); time.sleep(.6); i=next(i for i in get('state')['items'] if i['id']==12968); ok(i['state']=='owned','also after a reload')
+L6.execute('SIM.lootw={13404,12966}; LootFrame.shown=true; SIM_FIRE("LOOT_OPENED")'); ns6.add(12966,True); L6.execute('SIM_FIRE("LOOT_OPENED")'); ok(sum(1 for k in L6.globals().UIParent.kids.values() if k.kind=='Button' and k.shown and k.star)==1,'loot window: only what is on the list'); L6.execute('SIM_FIRE("LOOT_CLOSED")')
+ok(post('settings',{'live':False}).get('ok') and 'live = false' in open(f'{ad}/AppData.lua').read(),'the live link can be switched off')
+if SERVE: post('settings',{'live':True}); logs('ENCOUNTER_START,3063,"Rend",1,10,229')
 
 qk=get('quick?char='+key_q); print('     quick:',len(qk['items']),[(x['name']['de'],x['t'],x['src']['de'],x['left'],x['effort'],x['gain']['v']) for x in qk['items'][:4]])
 ok(len(qk['items'])>20 and all(x['left']<=4 and x.get('price',0)<=qk['money'] and 'beaten' not in x for x in qk['items']),'quick upgrades keep to the rules')

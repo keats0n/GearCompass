@@ -137,6 +137,9 @@ type QuickItem struct {
 	Lack    int     `json:"lack"` // materials that are missing
 	Effort  float64 `json:"effort"`
 	Log     bool    `json:"log,omitempty"`
+	Quest   int     `json:"quest,omitempty"`
+	Step    int     `json:"step,omitempty"` // the quest to do next
+	Look    int     `json:"look,omitempty"`
 }
 
 // quick lists what is better than anything owned and can be had soon without the auction house:
@@ -168,7 +171,7 @@ func (d *DB) quick(c *Char, r *Rater) []QuickItem {
 				if q == nil || d.questOK(c, q) != "" || c.Done[qid] && !q.Repeatable || q.Kind == "raid" || d.t05quest[qid] || len(q.Starts) == 0 {
 					continue
 				}
-				x := QuickItem{T: "quest", Name2: d.questName(qid), Effort: 0}
+				x := QuickItem{T: "quest", Name2: d.questName(qid), Quest: qid, Step: qid}
 				bad := false
 				steps := d.chain(c, qid)
 				for _, s := range steps {
@@ -187,6 +190,13 @@ func (d *DB) quick(c *Char, r *Rater) []QuickItem {
 					}
 					bad = bad || s.Min > c.Level || s.Kind == "raid"
 				}
+				if g := guide().Quests[strconv.Itoa(qid)]; g != nil && len(q.Objectives) == 0 { // badges and the like to collect
+					for _, o := range g.Ob {
+						if len(o) == 3 && str(o[0]) == "item" && c.Count[anyInt(o[1])] < anyInt(o[2]) {
+							x.Effort += min(4, 1+.1*float64(anyInt(o[2])))
+						}
+					}
+				}
 				for _, rq := range d.questReqs(c, steps) {
 					bad = bad || rq.S == "miss" || rq.S == "unknown"
 				}
@@ -196,7 +206,7 @@ func (d *DB) quick(c *Char, r *Rater) []QuickItem {
 				x.Log = c.Log[qid]
 				for _, s := range steps {
 					if s.S != "done" && len(s.Start) > 0 {
-						x.Place = s.Start[0].Place
+						x.Place, x.Step, x.Look = s.Start[0].Place, s.ID, s.Start[0].Look
 						break
 					}
 				}
@@ -225,7 +235,7 @@ func (d *DB) quick(c *Char, r *Rater) []QuickItem {
 			if v.faction != 0 && d.repReq(c, v.faction, v.standing).S != "ok" {
 				continue
 			}
-			put(QuickItem{T: "vendor", Name2: n, Place: p, Price: price, Effort: 1})
+			put(QuickItem{T: "vendor", Name2: n, Place: p, Price: price, Effort: 1, Look: lookOf(v.npc)})
 		}
 		for _, sp := range d.crafted[id] {
 			rc := d.recipes[sp]

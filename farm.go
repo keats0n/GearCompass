@@ -21,6 +21,7 @@ type farmItem struct {
 }
 type farmNpc struct {
 	N, De  string
+	T, Td  string // what stands below the name
 	Lo, Hi int
 	R      int              // rank
 	F      string           // sides it is friendly to

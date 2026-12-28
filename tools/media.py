@@ -46,6 +46,14 @@ for i,n in enumerate(['boss','rare','trash','shared','quest','chest','close','fi
     at.paste(svg(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path {st} d="{M[n]}"/></svg>',64,64),(i%4*64,i//4*64))
 save(at,'signs')
 
+# star: empty and filled
+P='M12 2.500l2.900 6.200 6.800.8-5 4.700 1.300 6.700-6-3.300-6 3.300 1.300-6.700-5-4.700 6.800-.8z'; at=Image.new('RGBA',(128,64))
+at.paste(svg(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" fill-opacity=".1" stroke="#fff" stroke-width="1.700" stroke-linejoin="round" d="{P}"/></svg>',64,64),(0,0))
+at.paste(svg(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fff0b0"/><stop offset=".5" stop-color="#ffc94a"/><stop offset="1" stop-color="#d98a1c"/></linearGradient></defs><path fill="url(#g)" stroke="#5a3a08" stroke-width="1.300" stroke-linejoin="round" d="{P}"/></svg>',64,64),(64,0))
+save(at,'stars')
+# arrow that points at the window for loot
+save(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#d9a94f" stroke="#1a1108" stroke-width="1.500" stroke-linejoin="round" d="M4 3l24 13L4 29l7-13z"/></svg>',32,32),'arrow')
+
 # glossy buttons, a fade for tints and lines, the diamond under the open tab
 def gloss(stops,n):
     a=np.zeros((32,64,4),np.uint8); p,c=zip(*stops)
@@ -53,6 +61,8 @@ def gloss(stops,n):
     a[...,3]=255; a[1:2,:,:3]=np.minimum(255,a[1:2,:,:3].astype(int)+60); save(Image.fromarray(a),n)
 gloss([(0,(181,48,30)),(.47,(125,26,16)),(.53,(92,16,10)),(1,(122,26,16))],'red')
 gloss([(0,(52,43,31)),(.47,(35,28,20)),(.53,(22,17,12)),(1,(31,25,18))],'dark')
+a=np.zeros((64,8,4),np.uint8); a[...,:3]=(7,5,4); a[...,3]=(235*np.linspace(0,1,64)**1.1).astype(np.uint8)[:,None]; save(Image.fromarray(a),'rise') # dark at the foot of a card
+save(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#1a1108" stroke-width="8"/><circle cx="32" cy="32" r="26" fill="none" stroke="#d9a94f" stroke-width="4.500"/><circle cx="32" cy="32" r="23.500" fill="none" stroke="#fff0b8" stroke-opacity=".35" stroke-width="1"/></svg>',64,64),'ring')
 a=np.full((8,128,4),255,np.uint8); a[...,3]=(255*np.linspace(1,0,128)**1.3).astype(np.uint8); save(Image.fromarray(a),'fade')
 save(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#ffe7a3"/><stop offset="1" stop-color="#a87a30"/></linearGradient></defs><path fill="url(#g)" stroke="#1a1108" stroke-width="2" d="M16 3l13 13-13 13L3 16z"/></svg>',32,32),'diamond')
 

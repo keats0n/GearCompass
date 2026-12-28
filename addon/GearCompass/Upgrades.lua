@@ -160,6 +160,7 @@ end
 function ns.gain(id)
   local r = rater()
   if not r or not r.usable(id) or (r.n[id] or 0) > 0 then return nil end
+  if ns.me.list[id] and ns.me.list[id].g then return nil end -- received, wherever it is now
   local inv, equip = r.inv(id), r.equip
   local function round(x) return math.floor(x / r.spec.per * 10 + 0.5001) / 10 end
   if HAND[inv] then
@@ -202,6 +203,28 @@ function ns.instancesOn(map)
   return out
 end
 
+-- where something drops: the best chance in the dungeons, from the data of the app
+local source
+function ns.source(id)
+  if not source then
+    source = {}
+    for _, i in ipairs(data().inst) do
+      for n, b in ipairs(i.b) do
+        for k = 1, #b, 2 do
+          local s = source[b[k]]
+          if not s or b[k + 1] > s.chance then source[b[k]] = { inst = i, boss = b, n = n, chance = b[k + 1] } end
+        end
+      end
+    end
+  end
+  return source[id]
+end
+
+function ns.instance(name) for _, i in ipairs(data().inst) do if i.en == name then return i end end end
+
+function ns.order() return GearCompassDB.order or "ups" end
+function ns.levels(i) return i.raid and L.raid or i.min == i.max and L.lv1:format(i.min) or L.lv:format(i.min, i.max) end
+
 local function done(id) return try(C_QuestLog.IsQuestFlaggedCompleted, id) == true end
 
 -- name of the place; a dungeon with several wings is named without them
@@ -234,7 +257,7 @@ function ns.lootRows(list)
         if x ~= y then return x > y end
         return a.id < b.id
       end)
-      rows[#rows + 1] = { head = head, kind = kind, wing = wing }
+      rows[#rows + 1] = { head = head, kind = kind, wing = wing, look = ids.look }
       for _, p in ipairs(part) do rows[#rows + 1] = p end
     end
   end
