@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"math/rand"
 	"slices"
 	"strconv"
@@ -123,6 +124,139 @@ func TestLiveLog(t *testing.T) {
 	if l.name != "" {
 		t.Error("still inside", l.name)
 	}
+}
+
+// A run goes on after a death or a trip to the vendor, and is over once the instance was reset.
+func TestRun(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := func(inst string) (l []int) {
+		for _, i := range d.l.Instances {
+			if i.Name == inst {
+				for _, b := range i.Bosses {
+					if b.Encounter != 0 && !slices.Contains(l, b.Encounter) {
+						l = append(l, b.Encounter)
+					}
+				}
+			}
+		}
+		return
+	}
+	now := time.Now().Truncate(time.Second)
+	in := func(m int, kills ...int) stripStatus {
+		return stripStatus{Map: m, In: true, Face: math.NaN(), Kills: kills, Total: len(kills)}
+	}
+	out := stripStatus{Map: 0, Face: math.NaN()}
+	var l Live
+	strip := func(after int, s stripStatus) {
+		now = now.Add(time.Duration(after) * time.Second)
+		l.feedStrip(d, s, 60, now)
+	}
+	lines := func(ago int, s ...string) {
+		var b strings.Builder
+		for _, x := range s {
+			b.WriteString(now.Add(-time.Duration(ago)*time.Second).Format("1/2/2006 15:04:05.000") + "  " + x + "\n")
+		}
+		l.feedLog(d, b.String(), 60, now)
+	}
+	is := func(what, name string, down ...int) {
+		t.Helper()
+		if l.name != name || !slices.Equal(l.down, down) && len(l.down)+len(down) > 0 {
+			t.Errorf("%s: %q %v, want %q %v", what, l.name, l.down, name, down)
+		}
+	}
+	const gate = "Stratholme (Main Gate)"
+	k := enc(gate)
+	strip(0, in(329))
+	is("in", l.name)
+	strip(60, in(329, k[0]))
+	is("first kill", gate, k[0])
+	ghost := out
+	ghost.Dead = true
+	strip(5, ghost)
+	is("ghost", gate, k[0])
+	lines(3, `ZONE_CHANGE,0,"Eastern Kingdoms",0`)
+	is("the log does not end it either", gate, k[0])
+	strip(90, in(329, k[0]))
+	is("back in", gate, k[0])
+	strip(60, in(329, k[0], k[1]))
+	strip(9, out)
+	is("out", "")
+	now = now.Add(40 * time.Second) // the strip is gone, the log comes late
+	lines(60, `ENCOUNTER_END,`+strconv.Itoa(k[2])+`,"x",1,5,1,1000`, `SWING_DAMAGE,Player-1-9,"z",0x512,0x0,Creature-0-1-329-77-10440-0,"x",0x10a48,0x0,5,5,-1`)
+	is("late lines do not bring it back", "")
+	strip(200, in(329, k[0], k[1]))
+	is("back from the vendor", gate, k[0], k[1])
+	strip(10, in(329))
+	is("the addon knows it was reset", gate)
+	strip(10, in(329, k[0]))
+	strip(10, out)
+	strip(1900, in(329))
+	if len(l.down) != 0 {
+		t.Error("half an hour later it is another run", l.down)
+	}
+
+	// only the log
+	l = Live{}
+	mob := func(copy string) string {
+		return `SWING_DAMAGE,Player-1-9,"z",0x512,0x0,Creature-0-1-329-` + copy + `-1-0,"x",0x10a48,0x0,5,5,-1`
+	}
+	end := `ENCOUNTER_END,` + strconv.Itoa(k[0]) + `,"x",1,5,1,1000`
+	begin := `ENCOUNTER_START,` + strconv.Itoa(k[0]) + `,"x",1,5,329`
+	now = now.Add(time.Hour)
+	lines(0, `ZONE_CHANGE,329,"Stratholme",1`, mob("77"), begin, end)
+	is("log: first kill", gate, k[0])
+	lines(0, mob("78"), mob("77"))
+	is("log: two numbers in one stay", gate, k[0])
+	now = now.Add(time.Minute)
+	lines(0, `ZONE_CHANGE,0,"Eastern Kingdoms",0`)
+	is("log: out", "")
+	now = now.Add(time.Minute)
+	lines(0, `ZONE_CHANGE,329,"Stratholme",1`, mob("77"))
+	is("log: same copy", gate, k[0])
+	now = now.Add(time.Minute)
+	lines(0, `ZONE_CHANGE,0,"Eastern Kingdoms",0`)
+	now = now.Add(time.Minute)
+	lines(0, `ZONE_CHANGE,329,"Stratholme",1`, mob("90"), mob("90"))
+	is("log: another copy", gate)
+
+	// Scarlet Monastery: one wing after the other, all on the same map
+	l = Live{}
+	now = now.Add(time.Hour)
+	room := func(s stripStatus, n string) stripStatus { s.Room = roomHash(n); return s }
+	var wings []string
+	for _, i := range d.l.Instances {
+		if g := guide().Inst[i.Name]; i.Map == 189 && g != nil && len(g.Rooms) > 0 {
+			wings = append(wings, i.Name)
+		}
+	}
+	if len(wings) < 2 {
+		t.Skip("wings", wings)
+	}
+	own := func(w string) string { // a room no other wing has
+		for _, r := range guide().Inst[w].Rooms {
+			if !slices.ContainsFunc(wings, func(o string) bool {
+				return o != w && (&Live{g: guide().Inst[o]}).roomOf(roomHash(r.N)) != nil
+			}) {
+				return r.N
+			}
+		}
+		return ""
+	}
+	a, b := wings[0], wings[1]
+	if own(a) == "" || own(b) == "" {
+		t.Skip("rooms", a, own(a), b, own(b))
+	}
+	ka := enc(a)[0]
+	strip(0, room(in(189), own(a)))
+	strip(60, room(in(189, ka), own(a)))
+	is("first wing", a, ka)
+	strip(60, out)
+	strip(60, in(189, ka))
+	strip(1, room(in(189, ka), own(b)))
+	is("the next wing", b, ka)
 }
 
 // Every place on every map can be found again from the coordinates of the world, and every boss of the loot list has one.

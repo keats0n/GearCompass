@@ -216,7 +216,7 @@ way=next(p for p in plan['paths'] if p['f']==top['id'])['p']
 logs(*['SPELL_CAST_SUCCESS,Player-1-2,"x, y",0x511,0x0,0000000000000000,nil,0x80000000,0x80000000,331,"Healing Wave",0x8,'+adv('Player-1-2',way[i],way[i+1]) for i in range(0,40,2)],'SWING_DAMAGE,Player-1-9,"z",0x512,0x0,Creature-0-1-229-1-10430-0,"The Beast",0x10a48,0x0,'+adv('Player-1-9',beast['x'],beast['y'])+',5,5,-1,1,0,0,0,nil,nil,nil')
 v=until(lambda v:v.get('group')); q=v['pos']; ok(q['f']==top['id'] and q['exact'] and abs(q['x']-way[38])<.002 and abs(q['y']-way[39])<.002 and len(v['trail'][str(top['id'])])>8 and abs(v['group'][0]['x']-beast['x'])<.002 and v['face']==1.5,'places of the log land on the map, the way is remembered, the group too')
 # ---- the strip: the app reads what the addon draws
-ok(get('live')['on']==False and post('settings',{'live':True}).get('ok') and 'live = true' in open(f'{ad}/AppData.lua').read(),'the live link is off until it is wanted')
+ok(get('live')['on']==False and post('settings',{'live':True}).get('ok') and 'live = "dungeon"' in open(f'{ad}/AppData.lua').read(),'the live link is off until it is wanted')
 # ---- gear with a random ending, and a window that survives an error
 L7,ns7=client(open(sv).read()); x=ns7.me.extra[8126]; ok(x and x.agi==20 and x.sta==19 and x.n=="Myrmidon's Breastplate of the Monkey",'random endings: only what the ending adds, and the full name')
 sl=next(z for z in get('character?char='+key_q)['slots'] if z['slot']==5); ok('Monkey' in sl['name']['en'],'the app shows the full name: '+sl['name']['en'])
@@ -224,7 +224,7 @@ L7.execute('SlashCmdList.GEARCOMPASS("")'); W7=L7.globals().GearCompassFrame; ta
 L7.execute('MOANED=0; function geterrorhandler() return function() MOANED=MOANED+1 end end'); keep=ns7.lootRows; ns7.lootRows=L7.eval('function() error("made to fail") end'); ns7.openDungeon()
 ok(len(tabs())>=3 and any('made to fail' in str(k.text) for k in W7.kids.values() if k.kind=='FontString') and L7.eval('MOANED')==1,'if the list fails, tabs and buttons stay, and the message says why')
 ns7.lootRows=keep; ns7.refresh(); ok(not any('made to fail' in str(k.text) for k in W7.kids.values() if k.kind=='FontString'),'and all is well once it works again')
-L6,ns6=client(open(sv).read()); ok(ns6.isLive(),'then the addon draws its strip')
+L6,ns6=client(open(sv).read()); L6.execute('for i=1,60 do SIM_RUNTIMERS() end'); ok(L6.globals().GearCompassStrip and not ns6.isLive(),'outside of dungeons there is no strip')
 def frame():
     st=L6.globals().GearCompassStrip; W6,H6,b=580,28,bytearray(b'\x60'*(580*28)); k=list(st.kids.values()); ok(len(k)==384,'strip has all squares') if len(k)!=384 else None
     for i,c in enumerate(k):
@@ -253,6 +253,30 @@ L6.execute('SIM_FIRE("CANCEL_LOOT_ROLL",7)'); ok(not al[0].shown,'banner goes wi
 i=next(i for i in get('state')['items'] if i['id']==12968); ok(i['state']=='owned' and i.get('got'),'won: it is ticked off in the app as well')
 L6.execute('SIM.bag[7]=nil; SIM_FIRE("BAG_UPDATE_DELAYED"); SIM_RUNTIMERS()'); ok(ns6.done(12968),'and stays so when it is gone from the bags'); save(L6); time.sleep(.6); i=next(i for i in get('state')['items'] if i['id']==12968); ok(i['state']=='owned','also after a reload')
 L6.execute('SIM.lootw={13404,12966}; LootFrame.shown=true; SIM_FIRE("LOOT_OPENED")'); ns6.add(12966,True); L6.execute('SIM_FIRE("LOOT_OPENED")'); ok(sum(1 for k in L6.globals().UIParent.kids.values() if k.kind=='Button' and k.shown and k.star)==1,'loot window: only what is on the list'); L6.execute('SIM_FIRE("LOOT_CLOSED")')
+# ---- out, in again, dead, reset: the strip and the map follow the dungeon
+here=lambda:get('state')['here']
+def hold(f,n=60):
+    for _ in range(n):
+        play()
+        if f(): return True
+    return False
+v=get('live'); kills=v['down']; ok(ns6.isLive() and 3068 in kills,'inside the strip is there')
+L6.execute('SIM.dead=true; SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); play(70); v=get('live'); ok(ns6.isLive() and v['strip'] and v['inst']=='Upper Blackrock Spire' and v['down']==kills,'on the way back to the body the map stays, with what is done')
+L6.execute('SIM.dead=false; SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); play(10); ok(get('live')['down']==kills,'alive again: the run goes on')
+L6.execute('SIM.target="Creature-0-4442-229-500-9816-0000"; SIM_FIRE("PLAYER_TARGET_CHANGED")'); play(3)
+L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); ok(hold(lambda:here()==''),'leaving is noticed at once'); play(50); ok(not ns6.isLive(),'and the strip is gone')
+L6.execute('SIM.equip[1]=13404; SIM_FIRE("PLAYER_EQUIPMENT_CHANGED")'); play(20)
+L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); ok(hold(lambda:here()=='Upper Blackrock Spire'),'and so is coming in'); play(40); ok(ns6.isLive() and 3068 in get('live')['down'],'back from the vendor the bosses are still done')
+ch=get('character?char='+key_q); ok(next(z for z in ch['slots'] if z['slot']==1).get('id')==13404,'gear changed outside arrives as well')
+save(L6); L8,ns8=client(open(sv).read()); L8.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD"); for i=1,5 do SIM_RUNTIMERS() end'); ok(list(ns8.runKills(229).values())==[3068],'a reload does not forget them either')
+L6.execute('SIM.target="Creature-0-4442-229-500-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")'); play(8); ok(3068 in get('live')['down'],'same copy, same run')
+L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()=='')
+L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); L6.execute('SIM.target="Creature-0-4442-229-777-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")'); play(8); ok(get('live')['down']==[],'another copy of the dungeon starts from nothing')
+L6.execute('SIM_FIRE("ENCOUNTER_END",3068,"The Beast",1,10,1)'); play(8); ok(get('live')['down']==[3068],'a kill in the new run')
+L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Stratholme has been reset.")'); ok(ns6.me.run is not None,'another dungeon was reset'); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Blackrock Spire has been reset.")'); ok(ns6.me.run is None,'this one was reset: nothing is kept')
+L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); play(6); ok(get('live')['down']==[],'and the app starts anew'); L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
+ok(post('settings',{'liveAlways':True}).get('ok') and 'live = "always"' in open(f'{ad}/AppData.lua').read(),'the strip can stay outside too'); L8,ns8=client(open(sv).read()); L8.execute('for i=1,5 do SIM_RUNTIMERS() end'); ok(ns8.isLive(),'and then it does'); post('settings',{'liveAlways':False})
+ok(post('settings',{'auto':False}).get('ok') and get('state')['auto']==False and post('settings',{'auto':True}).get('ok') and get('state')['auto'],'opening by itself can be switched off')
 ok(post('settings',{'live':False}).get('ok') and 'live = false' in open(f'{ad}/AppData.lua').read(),'the live link can be switched off')
 if SERVE: post('settings',{'live':True}); logs('ENCOUNTER_START,3063,"Rend",1,10,229')
 

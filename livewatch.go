@@ -24,7 +24,7 @@ const cornerW, cornerH = stripCols*stripMax + 4, stripRows*stripMax + 4
 func (a *App) watchStrip() {
 	var c *corner
 	var s strip
-	lastSent := time.Time{}
+	lastSent, seen := time.Time{}, time.Now()
 	for {
 		a.mu.Lock()
 		on := a.cfg.Live
@@ -39,6 +39,13 @@ func (a *App) watchStrip() {
 		px, game := c.grab()
 		if !game {
 			a.sawGame(false)
+			a.mu.Lock()
+			if a.live.name != "" && a.live.strip.After(a.live.since) && time.Since(a.live.strip) > 20*time.Second && time.Since(a.live.log) > 20*time.Second {
+				a.live.enter(a.db, "", 0, time.Now()) // the game was closed inside
+				a.here = ""
+				a.notify("here")
+			}
+			a.mu.Unlock()
 			time.Sleep(1500 * time.Millisecond)
 			continue
 		}
@@ -49,11 +56,16 @@ func (a *App) watchStrip() {
 		}
 		f, ok := s.reader.read(px, cornerW, cornerH)
 		if !ok {
-			time.Sleep(60 * time.Millisecond)
+			if time.Since(seen) > 5*time.Second { // outside of dungeons there is nothing to read
+				time.Sleep(400 * time.Millisecond)
+			} else {
+				time.Sleep(60 * time.Millisecond)
+			}
 			continue
 		}
 		ch := s.feed(f)
 		now := time.Now()
+		seen = now
 		a.mu.Lock()
 		quiet := now.Sub(a.live.strip) > 3*time.Second
 		a.live.strip = now

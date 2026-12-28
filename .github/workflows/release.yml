@@ -30,4 +30,4 @@ jobs:
           SUM=$(sha256sum out/GearCompass.exe | cut -d' ' -f1)
           jq -n --arg v "$V" --arg s "$SUM" --slurpfile n notes.json '{version:$v,sha256:$s,notes:$n[0]}' > out/latest.json
           jq -r '.de + "\n\n" + .en' notes.json > out/notes.md
-          gh release create "v$V" out/GearCompass.exe out/latest.json --target "$GITHUB_SHA" --title "GearCompass $V" --notes-file out/notes.md
+          gh release create "v$V" out/GearCompass.exe out/latest.json --target "$GITHUB_SHA" --latest --title "GearCompass ${V%.0}" --notes-file out/notes.md

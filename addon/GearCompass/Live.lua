@@ -9,6 +9,10 @@ local strip, cells, shown = nil, {}, {}
 local seq, turn = 0, 0
 local texts, queue = {}, {}
 local fight, kills, lastMap = 0, {}, nil
+local always -- also outside of dungeons
+local before
+local inDungeon, linger = false, 0
+local unsure = true -- just came in: is it still the same run?
 
 local function crc(b, from, to)
   local c = 65535
@@ -56,11 +60,33 @@ local function plain(f, ...)
   return v
 end
 
+-- The bosses that are done are remembered: a run goes on after a death outside, a reload or a trip to the vendor.
+-- It is another one once the instance was reset, after half an hour, or when its creatures come from another copy
+-- than before. That can only happen while you are outside, so it is asked once after coming in.
+local function dungeon()
+  local _, kind = GetInstanceInfo()
+  return secret(kind) or kind == "party" or kind == "raid"
+end
+function ns.runKills(map)
+  local run, out = ns.me and ns.me.run, {}
+  if not run or run.map ~= map or not dungeon() or GetServerTime() - (run.t or 0) > 1800 then return out end
+  for id in tostring(run.k or ""):gmatch("%d+") do out[#out + 1] = tonumber(id) end
+  return out
+end
+local function keepRun(uid)
+  if not ns.me or not lastMap or lastMap == 0 or not dungeon() then return end
+  local run = ns.me.run
+  if not run or run.map ~= lastMap then run = { map = lastMap }; ns.me.run = run end
+  local name = GetInstanceInfo()
+  if not secret(name) then run.name = name end
+  run.t, run.k, run.uid = GetServerTime(), table.concat(kills, ","), uid or run.uid
+end
+
 local function status()
   local _, kind, _, _, _, _, _, map = GetInstanceInfo()
   if secret(map) or type(map) ~= "number" then map = 0 end
-  if map ~= lastMap then lastMap, kills, fight = map, {}, 0 end
-  local inside = not secret(kind) and kind ~= "none"
+  if map ~= lastMap then lastMap, fight, kills, unsure = map, 0, ns.runKills(map), true end
+  local inside = secret(kind) or kind ~= "none"
   local room = plain(GetMinimapZoneText) or ""
   if type(room) ~= "string" then room = "" end
   local h = room ~= "" and ns.hash(room) or 0
@@ -114,7 +140,6 @@ local function gearText()
 end
 
 -- what has changed on the lists since the game last saved
-local before
 local function listText()
   local me = ns.me
   if not me or not before then return nil end
@@ -143,8 +168,27 @@ local function questText()
   return me.name .. "-" .. me.realm .. "\n" .. table.concat(out, ";") .. "\n" .. table.concat(turned, ",")
 end
 
-local slow = 0
+-- the strip is there while you are in a dungeon or raid, and while you run back to your body
+local function wanted()
+  if always then return true end
+  if dungeon() then inDungeon = true return true end
+  if inDungeon and not plain(UnitIsDeadOrGhost, "player") then inDungeon = false end
+  return inDungeon
+end
+
+local slow, rest = 0, 0
 local function tick()
+  if wanted() then linger = 40 else linger = linger - 1 end
+  if linger <= 0 then -- outside for four seconds: the app has seen it
+    if strip:IsShown() then strip:Hide() end
+    return
+  end
+  if not strip:IsShown() then
+    strip:Show()
+    for _, t in pairs(texts) do t.left = 3 end -- what has changed in the meantime
+  end
+  rest = rest + 1
+  if rest % 100 == 0 then keepRun() end
   slow = slow + 1
   if slow % 10 == 1 then
     local g, l = gearText(), listText()
@@ -195,11 +239,28 @@ function ns.setupLive()
     for id, e in pairs(ns.me.list) do before[id] = { l = e.l, n = e.n, g = e.g } end
   end
   if not ns.app.live then return end
+  always = ns.app.live ~= "dungeon"
   build()
+  strip:Hide()
   rescale()
   local f = CreateFrame("Frame")
   local on = {}
   function on.QUEST_TURNED_IN(id) if type(id) == "number" and not secret(id) then turned[#turned + 1] = id end end
+  function on.CHAT_MSG_SYSTEM(text) -- "Stratholme has been reset."
+    local run = ns.me and ns.me.run
+    if not run or not run.name or secret(text) or type(INSTANCE_RESET_SUCCESS) ~= "string" then return end
+    if text == INSTANCE_RESET_SUCCESS:format(run.name) and not dungeon() then ns.me.run = nil end
+  end
+  function on.PLAYER_TARGET_CHANGED()
+    local guid = plain(UnitGUID, "target")
+    if not unsure or type(guid) ~= "string" or not dungeon() then return end
+    local map, uid = guid:match("^Creature%-%d+%-%d+%-(%d+)%-(%d+)%-")
+    if not uid or tonumber(map) ~= lastMap then return end
+    local run = ns.me and ns.me.run
+    if run and run.map == lastMap and run.uid and run.uid ~= uid then kills = {} end
+    unsure = false
+    keepRun(uid)
+  end
   on.UI_SCALE_CHANGED, on.DISPLAY_SIZE_CHANGED = rescale, rescale
   function on.ENCOUNTER_START(id) if type(id) == "number" and not secret(id) then fight = id end end
   function on.ENCOUNTER_END(id, _, _, _, won)
@@ -207,7 +268,7 @@ function ns.setupLive()
     if not secret(won) and (won == 1 or won == true) then
       local seen
       for _, k in ipairs(kills) do seen = seen or k == id end
-      if not seen then kills[#kills + 1] = id end
+      if not seen then kills[#kills + 1] = id; keepRun() end
     end
     fight = 0
   end

@@ -52,13 +52,26 @@ type Config struct {
 	Char   string `json:"char"`
 	Ops    []Op   `json:"ops"`
 
-	Specs map[string][2]string         `json:"specs"`          // character -> main and second specialization
-	Sets  map[string]map[string]string `json:"sets,omitempty"` // character -> saved gear set -> specialization
-	Mats  map[string][]int             `json:"mats,omitempty"` // character -> recipes whose materials were put on a list
-	NoLog bool                         `json:"noLog"`          // do not use the combat log
-	Live  bool                         `json:"live,omitempty"` // the addon draws its strip and the app reads it
-	Theme string                       `json:"theme"`
-	Repo  string                       `json:"repo"` // where updates come from, if the build does not say
+	Specs      map[string][2]string         `json:"specs"`                // character -> main and second specialization
+	Sets       map[string]map[string]string `json:"sets,omitempty"`       // character -> saved gear set -> specialization
+	Mats       map[string][]int             `json:"mats,omitempty"`       // character -> recipes whose materials were put on a list
+	NoLog      bool                         `json:"noLog"`                // do not use the combat log
+	Live       bool                         `json:"live,omitempty"`       // the addon draws its strip and the app reads it
+	LiveAlways bool                         `json:"liveAlways,omitempty"` // also outside of dungeons
+	NoAuto     bool                         `json:"noAuto,omitempty"`     // the live page does not open by itself
+	Theme      string                       `json:"theme"`
+	Repo       string                       `json:"repo"` // where updates come from, if the build does not say
+}
+
+// liveMode is what the addon is told: false, "dungeon" or "always".
+func (c *Config) liveMode() string {
+	switch {
+	case !c.Live:
+		return "false"
+	case c.LiveAlways:
+		return `"always"`
+	}
+	return `"dungeon"`
 }
 
 func writeFile(path string, b []byte) error {
@@ -277,7 +290,7 @@ func boolMap(t table) map[int]bool {
 type saved struct {
 	chars  map[string]*Char
 	lastOp map[string]int64 // per SavedVariables file
-	addon  string           // version of the addon that wrote last
+	addon  []string         // versions of the addon that wrote these files
 }
 
 // readSaved reads what the addon has saved. The game empties or removes a file for a moment while it writes it, so the
@@ -299,9 +312,7 @@ func readSaved(files []string, good map[string][]byte) (*saved, error) {
 			db := tab(v["GearCompassDB"])
 			lo, _ := db["lastOp"].(float64)
 			out.lastOp[f] = int64(lo)
-			if v := str(db["addon"]); newer(v, out.addon) || out.addon == "" {
-				out.addon = v
-			}
+			out.addon = append(out.addon, str(db["addon"]))
 			for k, x := range tab(db["chars"]) {
 				t := tab(x)
 				c := &Char{Key: k, Name: str(t["name"]), Realm: str(t["realm"]), Faction: str(t["faction"]), Class: num(t["class"]),
@@ -578,10 +589,10 @@ func (v *ItemView) short(de bool) string {
 }
 
 // appData is the file the addon reads on the next interface reload.
-func (d *DB) appData(chars map[string]*Char, ops []Op, noLog, live bool) []byte {
+func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool, live string) []byte {
 	var b bytes.Buffer
 	b.WriteString("-- Written by the GearCompass app. Do not edit.\nGearCompass_AppData = {\n")
-	fmt.Fprintf(&b, "log = %t,\nlive = %t,\nops = {\n", !noLog, live)
+	fmt.Fprintf(&b, "log = %t,\nlive = %s,\nops = {\n", !noLog, live)
 	for _, o := range ops {
 		fmt.Fprintf(&b, "{ id = %d, char = %s, item = %d, op = %s, t = %d, l = %s, n = %d, to = %s },\n", o.ID, luaQuote(o.Char), o.Item, luaQuote(o.Op), o.T, luaQuote(o.List), o.N, luaQuote(o.To))
 	}

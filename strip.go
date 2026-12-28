@@ -111,6 +111,7 @@ type stripStatus struct {
 	Room                      uint32 // roomHash of the name above the minimap
 	Face                      float64
 	Kills                     []int
+	Total                     int // how many there are; more than 14 take several frames
 }
 
 // feed takes in a frame; changed names the channel that has something new, or is -1.
@@ -144,10 +145,10 @@ func (s *strip) feed(f frame) (changed int) {
 				k[from+i] = u(12 + i*2)
 			}
 		}
-		n.Kills = k
+		n.Kills, n.Total = k, total
 		old := s.status
 		s.status = n
-		if old.Map != n.Map || old.Enc != n.Enc || old.In != n.In || old.Combat != n.Combat || old.Dead != n.Dead || old.Room != n.Room || len(old.Kills) != len(k) ||
+		if old.Map != n.Map || old.Enc != n.Enc || old.In != n.In || old.Combat != n.Combat || old.Dead != n.Dead || old.Room != n.Room || len(old.Kills) != len(k) || old.Total != n.Total ||
 			math.Abs(old.Face-n.Face) > .05 || math.IsNaN(old.Face) != math.IsNaN(n.Face) {
 			return 0
 		}

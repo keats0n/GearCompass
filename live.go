@@ -33,6 +33,22 @@ type Live struct {
 	log   time.Time // last line of the log that says something
 	me    string    // GUID of the player
 	loot  []int     // what is being rolled for
+	known int       // how many kills the strip has told of
+	past  *past     // the run before, in case the player comes back
+	back  bool      // came back to it: it may be another wing by now
+	copy  []string  // which copy of the instance it is, from the names of its creatures
+	check bool      // came back to it: the instance may have been reset
+}
+
+// past is a run that was left. A death outside or a trip to the vendor does not end it.
+type past struct {
+	name  string
+	m     int
+	down  []int
+	trail map[int][]spot
+	copy  []string
+	known int
+	t     time.Time
 }
 type spot struct {
 	f     int
@@ -45,7 +61,21 @@ func (l *Live) enter(d *DB, name string, m int, t time.Time) {
 	if name == l.name {
 		return
 	}
-	*l = Live{name: name, mapID: m, strip: l.strip, log: l.log, me: l.me, trail: map[int][]spot{}, group: map[string]*spot{}, face: math.NaN(), since: t}
+	p := l.past
+	if l.name != "" && (name == "" || l.mapID != m) {
+		p = &past{l.name, l.mapID, l.down, l.trail, l.copy, l.known, t}
+	}
+	again := name != "" && l.name == "" && p != nil && p.m == m && t.Sub(p.t) < 30*time.Minute
+	if again {
+		name = p.name // the same wing, until a room or a boss tells otherwise
+	}
+	was := *l
+	*l = Live{name: name, mapID: m, strip: l.strip, log: l.log, me: l.me, trail: map[int][]spot{}, group: map[string]*spot{}, face: math.NaN(), since: t, past: p}
+	if again {
+		l.down, l.trail, l.copy, l.known, l.back, l.check = p.down, p.trail, p.copy, p.known, true, true
+	} else if name != "" && was.name != "" && was.mapID == m { // only the wing was wrong
+		l.down, l.copy, l.known, l.check, l.since = was.down, was.copy, was.known, was.check, was.since
+	}
 	if l.g = guide().Inst[name]; l.g != nil {
 		if p := l.first(); p != nil {
 			l.spot = &spot{p.Floor, p.Pts[0], p.Pts[1], false, t}
@@ -272,16 +302,25 @@ func creatureOf(guid string) (npc, m int) {
 	return atoi(p[5]), atoi(p[3])
 }
 
+// copyOf: creatures carry the number of the copy of the instance they stand in.
+func copyOf(guid string, m int) string {
+	if p := strings.Split(guid, "-"); len(p) >= 7 && (p[0] == "Creature" || p[0] == "Vehicle") && atoi(p[3]) == m {
+		return p[4]
+	}
+	return ""
+}
+
 // feedLog takes in new lines of the combat log. It says whether anything worth showing has changed.
 func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bool) {
+	told := now.Sub(l.strip) < 10*time.Second // the strip says where the player is, and says it sooner
 	for line := range strings.SplitSeq(text, "\n") {
 		stamp, rest, ok := strings.Cut(line, "  ")
 		if !ok {
 			continue
 		}
 		t, ok := logTime(stamp, now)
-		if !ok || now.Sub(t) > 30*time.Minute {
-			continue
+		if !ok || now.Sub(t) > 30*time.Minute || t.Before(l.since) {
+			continue // the log comes late: what happened before the last change of place is over
 		}
 		f := logFields(rest)
 		n := func(i int) int {
@@ -293,7 +332,7 @@ func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bo
 		switch f[0] {
 		case "ZONE_CHANGE":
 			m := n(1)
-			if m != l.mapID {
+			if m != l.mapID && !told {
 				if name := d.whichInst(m, nil, level); name != "" {
 					l.enter(d, name, m, t)
 				} else {
@@ -321,6 +360,21 @@ func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bo
 		if len(f) < 9 {
 			continue
 		}
+		if l.name != "" {
+			for _, g := range []string{f[1], f[5]} {
+				c := copyOf(g, l.mapID)
+				if c == "" {
+					continue
+				}
+				if !slices.Contains(l.copy, c) {
+					if l.check && len(l.copy) > 0 { // the instance was reset
+						l.down, l.trail, l.copy, changed = nil, map[int][]spot{}, nil, true
+					}
+					l.copy = append(slices.Clone(l.copy), c)
+				}
+				l.check = false
+			}
+		}
 		if f[0] == "UNIT_DIED" || f[0] == "PARTY_KILL" {
 			if npc, _ := creatureOf(f[5]); npc != 0 {
 				if e := d.encounterOf(l.name, npc); e != 0 {
@@ -330,7 +384,7 @@ func (l *Live) feedLog(d *DB, text string, level int, now time.Time) (changed bo
 			}
 			continue
 		}
-		if l.name == "" { // logging began inside, or the line with the zone is long gone
+		if l.name == "" && !told { // logging began inside, or the line with the zone is long gone
 			for _, g := range []string{f[1], f[5]} {
 				if npc, m := creatureOf(g); npc != 0 {
 					if name := d.whichInst(m, map[int]bool{npc: true}, level); name != "" {
@@ -398,9 +452,7 @@ func (l *Live) wing(d *DB, enc, m int, t time.Time) {
 		}
 		for _, b := range i.Bosses {
 			if b.Encounter == enc && enc != 0 && i.Name != l.name {
-				down := l.down
 				l.enter(d, i.Name, i.Map, t)
-				l.down = down
 				return
 			}
 		}
@@ -425,6 +477,10 @@ func (d *DB) encounterOf(inst string, npc int) int {
 // feedStrip takes in what the addon shows right now.
 func (l *Live) feedStrip(d *DB, s stripStatus, level int, now time.Time) {
 	if !s.In {
+		if s.Dead && l.name != "" { // on the way back to the body
+			l.strip, l.dead, l.fight = now, true, 0
+			return
+		}
 		l.enter(d, "", s.Map, now)
 	} else if l.name == "" || l.mapID != s.Map {
 		l.enter(d, d.whichInst(s.Map, nil, level), s.Map, now)
@@ -437,6 +493,10 @@ func (l *Live) feedStrip(d *DB, s stripStatus, level int, now time.Time) {
 	if l.name == "" {
 		return
 	}
+	if s.Total < l.known { // the addon knows of another run
+		l.down, l.trail = nil, map[int][]spot{}
+	}
+	l.known = s.Total
 	for _, k := range s.Kills {
 		if l.wing(d, k, s.Map, now); k != 0 {
 			l.killed(k)
@@ -451,7 +511,7 @@ func (l *Live) feedStrip(d *DB, s stripStatus, level int, now time.Time) {
 	r := l.roomOf(s.Room)
 	if r == nil { // the room may belong to another wing on the same map
 		for _, i := range d.l.Instances {
-			if g := guide().Inst[i.Name]; i.Map == s.Map && i.Name != l.name && g != nil && len(l.down) == 0 {
+			if g := guide().Inst[i.Name]; i.Map == s.Map && i.Name != l.name && g != nil && (len(l.down) == 0 || l.back) {
 				if x := (&Live{g: g}).roomOf(s.Room); x != nil {
 					l.enter(d, i.Name, s.Map, now)
 					r = l.roomOf(s.Room)
@@ -459,6 +519,9 @@ func (l *Live) feedStrip(d *DB, s stripStatus, level int, now time.Time) {
 				}
 			}
 		}
+	}
+	if r != nil {
+		l.back = false
 	}
 	l.enterRoom(r, now)
 }

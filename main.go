@@ -95,7 +95,7 @@ func (a *App) reload() {
 			o.lay(c)
 		}
 	}
-	if sv.addon == version {
+	if slices.Contains(sv.addon, version) {
 		a.restart = false
 	}
 	if keep := applyPending(sv, a.cfg.Ops, err != nil || len(sv.chars) == 0); len(keep) != len(a.cfg.Ops) {
@@ -119,7 +119,7 @@ func (a *App) writeAppData() {
 			a.lastData = data
 		}
 	}
-	b := a.db.appData(a.sv.chars, a.cfg.Ops, a.cfg.NoLog, a.cfg.Live)
+	b := a.db.appData(a.sv.chars, a.cfg.Ops, a.cfg.NoLog, a.cfg.liveMode())
 	if string(b) == a.written {
 		return
 	}
@@ -367,7 +367,7 @@ func (a *App) state(key, lo string) map[string]any {
 	}
 	return map[string]any{"los": los, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
-		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "live": a.cfg.Live, "strip": time.Since(a.live.strip) < 5*time.Second, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
+		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "live": a.cfg.Live, "liveAlways": a.cfg.LiveAlways, "auto": !a.cfg.NoAuto, "strip": time.Since(a.live.strip) < 5*time.Second, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
 }
 
@@ -537,7 +537,7 @@ func (a *App) routes(port string) http.Handler {
 	})
 	get("/api/live", func(r *http.Request) any {
 		v := a.live.view(time.Now())
-		v["on"], v["game"] = a.cfg.Live, a.game
+		v["on"], v["game"], v["always"] = a.cfg.Live, a.game, a.cfg.LiveAlways
 		return v
 	})
 	get("/api/floorplan", func(r *http.Request) any {
@@ -661,13 +661,15 @@ func (a *App) routes(port string) http.Handler {
 		WowDir *string `json:"wowDir"`
 		Lang   string  `json:"lang"`
 
-		Specs *[2]string `json:"specs"`
-		Set   string     `json:"set"`  // a saved gear set ...
-		Spec  *string    `json:"spec"` // ... and the specialization it is for
-		Log   *bool      `json:"log"`
-		Live  *bool      `json:"live"`
-		Repo  *string    `json:"repo"`
-		Theme string     `json:"theme"`
+		Specs      *[2]string `json:"specs"`
+		Set        string     `json:"set"`  // a saved gear set ...
+		Spec       *string    `json:"spec"` // ... and the specialization it is for
+		Log        *bool      `json:"log"`
+		Live       *bool      `json:"live"`
+		LiveAlways *bool      `json:"liveAlways"`
+		Auto       *bool      `json:"auto"`
+		Repo       *string    `json:"repo"`
+		Theme      string     `json:"theme"`
 	}
 	post := func(p string, f func(b body) error) {
 		m.HandleFunc("POST "+p, func(w http.ResponseWriter, r *http.Request) {
@@ -846,6 +848,13 @@ func (a *App) routes(port string) http.Handler {
 			a.cfg.Live = *b.Live
 			a.writeAppData()
 		}
+		if b.LiveAlways != nil {
+			a.cfg.LiveAlways = *b.LiveAlways
+			a.writeAppData()
+		}
+		if b.Auto != nil {
+			a.cfg.NoAuto = !*b.Auto
+		}
 		if b.Repo != nil {
 			if a.cfg.Repo = cleanRepo(*b.Repo); a.cfg.Repo == "" && *b.Repo != "" {
 				return fmt.Errorf("badrepo")
@@ -960,8 +969,8 @@ func main() {
 			break
 		}
 		if v := running(url); v != "" {
-			// an update takes over from the version before; so does a newer file started by hand
-			if (*takeover || newer(version, v)) && waits < 60 {
+			// an update takes over from the version before; so does another version started by hand
+			if (*takeover || v != version) && waits < 60 {
 				if waits == 0 && !*takeover {
 					r, _ := http.NewRequest("POST", url+"api/quit", strings.NewReader("{}"))
 					r.Header.Set("X-GearCompass", "1")

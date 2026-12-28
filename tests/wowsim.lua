@@ -58,7 +58,9 @@ function PlaySound(s) assert(type(s) == "number"); SIM.sound = s end
 function GetMinimapZoneText() return SIM.room or "" end
 function GetPlayerFacing() return SIM.face end
 function UnitAffectingCombat() return SIM.combat or false end
-function UnitIsDeadOrGhost() return false end
+function UnitIsDeadOrGhost() return SIM.dead == true end
+function UnitGUID(u) return u == "target" and SIM.target or nil end
+INSTANCE_RESET_SUCCESS = "%s has been reset."
 function IsResting() return false end
 function GetLootRollItemLink(r) return SIM.rolls[r] and "|cff0070dd|Hitem:" .. SIM.rolls[r] .. "::::::::60:::::|h[x]|h|r" end
 function GetNumLootItems() return #(SIM.lootw or {}) end

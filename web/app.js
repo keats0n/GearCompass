@@ -381,6 +381,8 @@ function settings(){
     h("h2.sec",null,t("set_look")),h("div.looks",null,["stone","folio"].map(k=>h("button",{class:k,"aria-pressed":(S.theme||"stone")===k,async onclick(){S.theme=k;document.documentElement.dataset.theme=k;draw();await api("settings",{theme:k})}},t("look_"+k)))),
     h("h2.sec",null,t("live")),h("p.lead",null,t("lh_what")+" "+t("lh_how")),
     h("label.check",null,(()=>{const b=h("input",{type:"checkbox",onchange(e){setLive(e.target.checked)}});b.checked=S.live;return b})(),t("lh_switch")),
+    S.live?h("label.check",null,(()=>{const b=h("input",{type:"checkbox",async onchange(e){await api("settings",{liveAlways:e.target.checked});await load();toast(t("lc_reload"))}});b.checked=S.liveAlways;return b})(),t("lh_always")):null,
+    h("label.check",null,(()=>{const b=h("input",{type:"checkbox",async onchange(e){await api("settings",{auto:e.target.checked});load()}});b.checked=S.auto;return b})(),t("lh_auto")),
     h("h2.sec",null,t("set_live")),h("p.lead",null,t("set_liveS")),
     h("label.check",null,(()=>{const b=h("input",{type:"checkbox",async onchange(e){await api("settings",{log:e.target.checked});load()}});b.checked=S.log;return b})(),t("set_liveL")),
     S.logSize>1e6?h("p.lead",null,t("set_logsize",{n:nf(S.logSize/1048576)})):null,
@@ -1027,8 +1029,8 @@ function liveUpdate(force){
 }
 const floorTabs=()=>planD.floors.length<2?[]:planD.floors.map(f=>h("button",{"aria-pressed":LP.floor===f.id,onclick(){liveF=f.id===(mine()&&liveV.pos&&liveV.pos.f)?0:f.id;floorMap();LP.tabs.replaceChildren(...floorTabs());liveUpdate()}},N(f.name)));
 function conn(){ // how good the connection to the game is
-  const v=liveV,s=!v.on?"off":v.strip?"good":!v.game?"nogame":"nostrip";
-  return h("div.conn",{class:s},h("i"),h("span",null,t("lc_"+s)),v.log&&!v.strip?h("small",null,t("lc_log")):null);
+  const v=liveV,s=!v.on?"off":v.strip?"good":!v.game?"nogame":v.inst||v.always?"nostrip":"wait";
+  return h("div.conn",{class:s},h("i"),h("span",null,t("lc_"+s)),v.log&&!v.strip&&v.inst?h("small",null,t("lc_log")):null);
 }
 async function setLive(on){await api("settings",{live:on});await load();if(on)toast(t("lc_reload"))}
 function livePage(){
@@ -1036,7 +1038,7 @@ function livePage(){
   const pickD=h("label.lopick",null,h("span",null,t("ll_dun")),pickList(t("ll_dun"),[["",liveV.inst?t("ll_auto",{x:N((insts0().find(i=>i.key===liveV.inst)||{}).name)}):t("ll_wait")],...insts0().slice().sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)).map(i=>[i.key,N(i.name)])],liveKey||"",async k=>{liveKey=k||null;await fetchView();draw()}));
   const head=h("header.lhead",null,h("div",null,h("h1",null,planD&&liveI?N(liveI.name):t("live"))),pickD,conn(),solo?null:h("button.btn",{title:t("ll_popS"),onclick(){window.open("/?live=1","gclive","popup,width=1360,height=860")}},t("ll_pop")));
   const help=!liveV.on?h("div.lhelp",null,h("div.row1",null,h("p",null,t("lh_short")),h("button.btn.prime",{onclick(){setLive(true)}},t("lh_on"))),h("details",null,h("summary",null,t("lh_more")),h("p",null,t("lh_what")),h("p",null,t("lh_how")))):
-    !liveV.strip?h("div.lhelp.small",null,h("p",null,t(liveV.game?"lh_nostrip":"lh_nogame"))):null;
+    !liveV.strip&&(!liveV.game||liveV.inst||liveV.always)?h("div.lhelp.small",null,h("p",null,t(liveV.game?"lh_nostrip":"lh_nogame"))):null;
   LP=null;
   if(!planD)return h("div.livewrap",null,head,help,h("div.lempty",null,h("h2",null,t("ll_emptyH")),h("p",null,t("ll_empty")),h("div.cards",null,insts0().filter(i=>i.ups&&i.fit!==2).sort(bestFirst).slice(0,6).map(i=>h("button.dcard",{async onclick(){liveKey=i.key;await fetchView();draw()}},view2(i),h("span.txt",null,h("b",null,N(i.name)),h("small",null,levels(i))))))));
   LP={box:h("div.lmap"),hint:h("p.lhint",{hidden:true},t("ll_nopic")),tabs:h("div.seg.ftabs",{role:"group","aria-label":t("ll_floors")}),panel:h("div"),count:h("span"),bar:h("i"),room:h("p.lroom"),roll:h("div.lroll",{hidden:true})};
@@ -1058,14 +1060,30 @@ function livePage(){
 }
 
 const es=new EventSource("/api/events");
-let was=false,namesT=0;
+let was=false,namesT=0,cameFrom=-1;
+function liveOpen(){ // someone typing in this window is not interrupted, but the map comes as soon as they are done
+  if(!S.here||wasHere)return;
+  if(S.auto&&!solo&&(view!=="live"||liveKey)){
+    if(document.hasFocus()&&(document.activeElement?.tagName==="INPUT"||$("dialog[open]"))){setTimeout(async()=>{if(S.here&&!wasHere){if(liveOpen())await liveShow()}},2000);return}
+    document.querySelectorAll("dialog").forEach(d=>d.close());
+    const s=snap(),was=sig();opening++;liveKey=null;view="live";step(s,was);cameFrom=at;wasHere=S.here;
+    return true;
+  }
+  wasHere=S.here;
+}
+async function liveShow(){await fetchView();draw();$(".main").scrollTop=0}
 es.onmessage=async e=>{
   if(e.data==="live"){if(view==="live")liveTick();return}
   if(e.data==="hello"){if(was)load();was=true;return}
   if(e.data==="here"){
     S=await api("state?"+cq());
-    if(S.here&&S.here!==wasHere&&document.activeElement?.tagName!=="INPUT"){wasHere=S.here;const s=snap(),was=sig();if(S.live||view==="live"){liveKey=null;view="live"}else{instKey=S.here;view="dungeons"}step(s,was)}
-    if(!S.here)wasHere="";
+    if(S.here){ // the live map comes up with the dungeon ...
+      if(!wasHere&&liveOpen())return liveShow();
+    }else{ // ... and goes with it, back to where you were
+      const home=wasHere&&S.auto&&view==="live"&&!liveKey&&cameFrom>0&&at>=cameFrom?cameFrom-1-at:0;
+      wasHere="";cameFrom=-1;
+      if(home){history.go(home);return}
+    }
     await fetchView();draw();return;
   }
   if(e.data==="names"){ // German names came in: show them when nobody is in the middle of something
@@ -1082,5 +1100,9 @@ es.onmessage=async e=>{
   if(e.data==="game")toast(t("to_game"));
   if(e.data==="data")toast(t(S.dataErr?"to_datafail":"to_data"));
 };
-load();
+load().then(async()=>{ // started inside a dungeon
+  if(!S?.here||wasHere)return;
+  if(view!=="home"){wasHere=S.here;return}
+  if(liveOpen())liveShow();
+});
 })();

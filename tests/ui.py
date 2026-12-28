@@ -28,7 +28,7 @@ with sync_playwright() as p:
     b=p.chromium.launch(); err=[]
     for W,H,lang in ((1440,900,'de'),(1120,760,'en'),(820,900,'de')):
         pg=b.new_page(viewport={'width':W,'height':H}); pg.on('pageerror',lambda e:err.append(str(e))); pg.on('console',lambda m:err.append(m.text) if m.type=='error' and '404' not in m.text else None)
-        pg.route('**/app.js',lambda r:r.fulfill(body=open(HERE+'/../web/app.js',encoding='utf-8').read().replace('load();\n})();','window.GC={go,open,openQuest,setF,live(k){liveKey=k;return go("live")},busy:()=>loads};load();\n})();'),content_type='text/javascript'))
+        pg.route('**/app.js',lambda r:r.fulfill(body=open(HERE+'/../web/app.js',encoding='utf-8').read().replace('load().then(async',r'window.GC={go,open,openQuest,setF,live(k){liveKey=k;return go("live")},busy:()=>loads};load().then(async'),content_type='text/javascript'))
         pg.goto(U); pg.wait_for_timeout(1000); pg.get_by_role('button',name=lang.upper(),exact=True).click(); pg.wait_for_timeout(500)
         some=lambda l,k:l if (W,lang)==(1440,'de') else l[:k]
         jobs=[(f'page {v}',f'GC.go("{v}")') for v in('home','settings','bis','character')]+[('lists','GC.go("goals",null,null)')]+[(f'dungeons {k}',f'GC.go("dungeons","{k}")') for k in('@all','@quick','@places')]
