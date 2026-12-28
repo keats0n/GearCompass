@@ -1,0 +1,17 @@
+=== RUN   TestAllItems
+    gearcompass_test.go:32: 12547 items, 1094 without source
+--- PASS: TestAllItems (1.11s)
+=== RUN   TestVersions
+    gearcompass_test.go:45: GearCompass.toc does not carry version 1.6.0
+--- FAIL: TestVersions (0.00s)
+=== RUN   TestLauncher
+--- PASS: TestLauncher (0.00s)
+=== RUN   TestFarm
+--- PASS: TestFarm (0.46s)
+=== RUN   TestFetchNames
+--- PASS: TestFetchNames (2.50s)
+=== RUN   TestPickFolder
+--- PASS: TestPickFolder (2.79s)
+FAIL
+FAIL	gearcompass	6.911s
+FAIL

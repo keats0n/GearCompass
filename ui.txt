@@ -1,0 +1,52 @@
+icon/2770 (200, 1557, 'image/jpeg')
+icon/14256 (200, 2239, 'image/jpeg')
+map/361?de (200, 122017, 'image/jpeg')
+map/361?en (200, 121836, 'image/jpeg')
+map/16?de (200, 132151, 'image/jpeg')
+map/616?de (200, 144199, 'image/jpeg')
+map/16593?de (200, 133553, 'image/jpeg')
+map/16591?de (200, 130260, 'image/jpeg')
+map/16651?de (200, 131990, 'image/jpeg')
+map/33?de (200, 142046, 'image/jpeg')
+slot/head (200, 1101, 'image/jpeg')
+slot/neck (200, 942, 'image/jpeg')
+slot/shoulder (200, 989, 'image/jpeg')
+slot/chest (200, 1173, 'image/jpeg')
+slot/wrists (200, 1079, 'image/jpeg')
+slot/hands (200, 1121, 'image/jpeg')
+slot/waist (200, 977, 'image/jpeg')
+slot/legs (200, 1091, 'image/jpeg')
+slot/feet (200, 1241, 'image/jpeg')
+slot/finger (200, 914, 'image/jpeg')
+slot/trinket (200, 901, 'image/jpeg')
+slot/mainhand (200, 1278, 'image/jpeg')
+slot/ranged (200, 895, 'image/jpeg')
+<table><tr><td><!--nstart--><b class="q4">L�wenherzhelm</b><!--nend--><!--ndstart--><!--ndend--><span class="q"><br>Gege
+Traceback (most recent call last):
+{'wowDir': 'D:\\Spiele\\World of Warcraft\\_forever_', 'version': '1.6.0', 'addon': False, 'dataErr': '', 'loading': True, 'repo': ''}
+install {'ok': True}
+  File "D:\a\GearCompass\GearCompass\tests\win.py", line 17, in <module>
+    pg.locator('.ico:visible').nth(1).hover(); pg.wait_for_timeout(3000); pg.screenshot(path='out/7tip.png')
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\playwright\sync_api\_generated.py", line 12571, in hover
+    self._sync(
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\playwright\_impl\_sync_base.py", line 125, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\playwright\_impl\locator.py", line 640, in hover
+    return await self._frame.hover(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\playwright\_impl\frame.py", line 1014, in hover
+    await self._channel.hover(
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\playwright\_impl\channel_owner.py", line 394, in finish
+    raise e from None
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\playwright\_impl\channel_owner.py", line 353, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\playwright\_impl\utils\zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.TimeoutError: Locator.hover: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator(".ico:visible").nth(1)
+
