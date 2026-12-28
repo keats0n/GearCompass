@@ -741,6 +741,19 @@ func (d *DB) indexLua() []byte {
 		}
 		fmt.Fprintf(&b, "%d:%d:%d:%d:%d:%s|%s\n", e.id, g.Q, g.S, g.RL, sp, clean.Replace(g.N), clean.Replace(de))
 	}
+	for _, e := range d.goods {
+		n, q := d.itemName(e.id), 1
+		if m := d.g.Materials[strconv.Itoa(e.id)]; m != nil && m.Q > 0 {
+			q = m.Q
+		} else if m := d.g.Ritems[strconv.Itoa(e.id)]; m != nil && m.Q > 0 {
+			q = m.Q
+		}
+		de := n.De
+		if de == n.En {
+			de = ""
+		}
+		fmt.Fprintf(&b, "%d:%d:0:0:0:%s|%s\n", e.id, q, clean.Replace(n.En), clean.Replace(de))
+	}
 	b.WriteString("]==]\n")
 	return b.Bytes()
 }

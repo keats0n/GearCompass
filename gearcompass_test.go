@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestAllItems(t *testing.T) {
 	}
 	none := 0
 	for _, side := range []int{1, 2} {
-		c := &Char{Class: 7, Race: 2, Level: 60, Side: side, HasQuests: true, List: map[int]int{}}
+		c := &Char{Class: 7, Race: 2, Level: 60, Side: side, HasQuests: true, List: map[int]Entry{}}
 		for _, e := range d.search {
 			v := d.view(c, e.id)
 			if len(v.Ways) == 0 {
@@ -66,7 +67,7 @@ func TestRating(t *testing.T) {
 		}
 		for _, b := range cl.Builds {
 			for _, lvl := range []int{12, 45, 60} {
-				c := &Char{Class: id, Level: lvl, Side: 1, Equip: map[int]int{16: 943}, Bag: map[int]int{12590: 1, 18380: 1, 2244: 2}, Bank: map[int]int{13098: 1}, List: map[int]int{}}
+				c := &Char{Class: id, Level: lvl, Side: 1, Equip: map[int]int{16: 943}, Bag: map[int]int{12590: 1, 18380: 1, 2244: 2}, Bank: map[int]int{13098: 1}, List: map[int]Entry{}}
 				r := d.rater(c, b)
 				n := 0
 				for _, in := range d.l.Instances {
@@ -102,5 +103,62 @@ func TestMapNames(t *testing.T) {
 		if n := len(d.de.Icons); n < 2000 {
 			t.Errorf("only %d icons", n)
 		}
+	}
+}
+
+// The folder of the game is found in the binary file of the Battle.net app.
+func TestLauncher(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "product.db")
+	os.WriteFile(f, []byte("\x0a\x05wow_x\x12\x31\x0a\x20D:/Spiele/World of Warcraft\x12\x02eu\x1a\x04dede\x00C:/Program Files (x86)/World of Warcraft/_forever_\x1a"), 0o644)
+	l := strings.Join(launcherWow(f), "|")
+	for _, w := range []string{"D:/Spiele/World of Warcraft", "C:/Program Files (x86)/World of Warcraft"} {
+		if !strings.Contains("|"+filepath.ToSlash(l)+"|", "|"+w+"|") {
+			t.Errorf("%s not in %s", w, l)
+		}
+	}
+}
+
+// Every place on a map belongs to a known zone, and the usual materials are found where players farm them.
+func TestFarm(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, zone := range map[int]string{14256: "Felwood", 13468: "Burning Steppes", 2770: "Durotar", 248825: "Mount Hyjal"} {
+		f := d.farmOf(nil, id)
+		ok := false
+		for _, z := range f.Zones {
+			ok = ok || z.Name.En == zone
+		}
+		if !ok {
+			t.Errorf("%d not in %s: %+v", id, zone, f.Zones)
+		}
+	}
+	n := 0
+	for k := range d.farm.Items {
+		if f := d.farmOf(nil, atoi(k)); f != nil {
+			n++
+			for _, z := range f.Zones {
+				if z.Name.En == "" {
+					t.Errorf("%s: zone %d without a name", k, z.Area)
+				}
+				for _, s := range z.Spots {
+					if strings.HasPrefix(s.Name.En, "#") || s.Name.En == "" || len(s.Pts)%2 != 0 {
+						t.Errorf("%s: %+v", k, s)
+					}
+				}
+			}
+		}
+	}
+	if n < 1500 {
+		t.Errorf("only %d items with a source", n)
+	}
+	v := d.view(nil, 252561) // Living Crown: without a character the recipe still has to be asked for
+	ok := false
+	for _, r := range v.Ways[0].Reqs {
+		ok = ok || r.K == "recipe" && r.S == "unknown"
+	}
+	if !ok || len(v.Ways[0].Pats) == 0 || len(v.Ways[0].Pats[0].Ways) == 0 {
+		t.Errorf("%+v", v.Ways[0])
 	}
 }

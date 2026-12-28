@@ -49,3 +49,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+- pfQuest (https://github.com/shagu/pfQuest): places and drops, through forever-db. MIT License.
+  Copyright (c) 2017-2021 Eric Mauser (Shagu)
+- Drop Tables contributors (https://github.com/valcheffnet/DropTables): drop counts, through forever-db.
+  CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); changed: combined with other counts, filtered, rounded.

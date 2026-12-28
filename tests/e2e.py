@@ -16,6 +16,8 @@ for _ in range(60):
     try: s=get('state'); break
     except Exception: time.sleep(.1)
 ok(s['chars']==[] and s['count']>12000,'starts without a game')
+ok(post('op',{'char':s['char'],'op':'newlist','list':'Mats'}).get('ok') and post('op',{'char':s['char'],'op':'add','items':[14256],'list':'Mats','n':5}).get('ok'),'lists work without a game')
+s=get('state'); ok(s['lists']==['Mats'] and s['items'][0]['need']==5 and s['local']==1,'and are shown')
 ok(post('settings',{'wowDir':f'{wow}/_retail_'}).get('error')=='wrongflavor','rejects another WoW version')
 ok(post('settings',{'wowDir':'/nope'}).get('error')=='nofolder','rejects a missing folder')
 ok(post('settings',{'wowDir':f'"{wow}"'}).get('ok'),'takes the WoW folder')
@@ -73,8 +75,10 @@ lh=I[12640]['ways'][0]; print('     Lionheart best:',lh['t'],lh.get('order'))
 q=I[18348]; print('     QuelSerrar',q['state'],q['ways'][0].get('block'))
 rep=[r for w in I[275971]['ways'] for r in w['reqs'] if r['k']=='rep']; ok(rep and rep[0]['s']=='miss' and rep[0]['repq'],'reputation gap with quests')
 key='Te"stheld-Everlook'
+ok(get('state')['local']==1 and post('op',{'char':key,'op':'import'}).get('ok') and get('state')['local']==0 and get('state')['lists']==['Mats'],'what was saved without the game moves to the character')
+ok(post('op',{'char':key,'op':'remove','items':[14256]}).get('ok') and post('op',{'char':key,'op':'dellist','list':'Mats'}).get('ok'),'and can be removed'); OPS=len(json.load(open(f'{T}/cfg/config.json'))['ops'])
 ok(post('op',{'char':key,'items':[7717],'op':'remove'}).get('ok') and post('op',{'char':key,'items':[13952,12780],'op':'add'}).get('ok'),'edit list in the app')
-s=get('state'); ok(s['pending']==3 and len(s['items'])==22,'app shows changes right away')
+s=get('state'); ok(s['pending']==3+OPS and len(s['items'])==22,'app shows changes right away')
 L2,ns2=client(x)
 have=lambda i:L2.eval(f'GearCompassDB.chars["Te\\"stheld-Everlook"].list[{i}]~=nil')
 ok(not have(7717) and have(13952) and have(12780),'the game takes over changes from the app')
@@ -87,6 +91,24 @@ open(sv,'w').write(x[:300]); time.sleep(1.6); s=get('state'); ok(len(s['items'])
 save(L2); time.sleep(1.3)
 for l in open(f'{ad}/AppData.lua',encoding='utf-8'):
     if 'de =' in l: print('    ',l.strip()[:230])
+
+# ---- several lists, amounts, materials
+def op(**k): return post('op',{'char':key,**k})
+ok(op(op='newlist',list='  Pre  Raid ').get('ok') and op(op='newlist',list='pre raid').get('error')=='listname' and op(op='newlist',list='a|b').get('error')=='listname','new list, names are checked')
+ok(op(op='add',items=[14256],list='Pre Raid',n=20).get('ok') and op(op='add',items=[13952],list='Pre Raid').get('ok') and op(op='add',items=[12780],list='gibt es nicht').get('ok'),'items go to lists')
+s=get('state'); I={i['id']:i for i in s['items']}
+ok(s['lists']==['Pre Raid'] and I[14256]['list']=='Pre Raid' and I[14256]['need']==20 and I[14256]['mat'] and I[14256]['zones'][0]['en']=='Felwood' and 'list' not in I[12780],'app shows lists, amounts and zones')
+Lm,nm_=client(open(sv).read()); q="GearCompassDB.chars['Te\\\"stheld-Everlook']"
+ok(list(Lm.eval(q+'.lists').values())==['Pre Raid'] and Lm.eval(q+'.list[14256].l')=='Pre Raid' and Lm.eval(q+'.list[14256].n')==20 and Lm.eval(q+'.list[12780].l') is None,'the game takes over lists')
+Lm.execute('SlashCmdList.GEARCOMPASS(""); GearCompassNewList:SetText("Twink"); GearCompassNewList.scripts.OnEnterPressed(GearCompassNewList); SIM.bag[6]={14256,20}')
+nm_.add(2589,None,'Twink'); nm_.snapshot(True)
+ok(nm_.search('Teufelsstoff',5)[1].id==14256,'materials can be found in the game')
+save(Lm); s=wait(lambda s:s['pending']==0); I={i['id']:i for i in s['items']}
+ok(s['lists']==['Pre Raid','Twink'] and I[2589]['list']=='Twink' and I[14256]['state']=='owned','the app takes over lists from the game')
+ok(op(op='rename',list='Pre Raid',to='BiS').get('ok') and op(op='dellist',list='Twink').get('ok') and op(op='remove',items=[2589,14256]).get('ok'),'rename and delete')
+s=get('state'); I={i['id']:i for i in s['items']}; ok(s['lists']==['BiS'] and I[13952]['list']=='BiS','items follow the new name')
+Lm,_=client(open(sv).read()); ok(list(Lm.eval(q+'.lists').values())==['BiS'] and Lm.eval(q+'.list[13952].l')=='BiS' and Lm.eval(q+'.list[2589]') is None,'the game follows'); save(Lm); s=wait(lambda s:s['pending']==0); ok(s['pending']==0,'all changes confirmed')
+L2=Lm
 
 # ---- upgrades: the addon and the app work them out separately and must agree
 key_q=urllib.parse.quote(key)

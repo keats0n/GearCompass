@@ -15,10 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -240,27 +242,33 @@ func (a *App) find(q string) []int {
 	if len(w) < 2 {
 		return nil
 	}
-	var front, back []int
-	for _, e := range a.db.search {
+	var exact, front, back []int
+	for _, e := range slices.Concat(a.db.goods, a.db.search) {
 		if i := strings.Index(e.fold, w); i >= 0 {
-			if i == 0 || e.fold[i-1] == '\n' {
+			if s := "\n" + e.fold + "\n"; strings.Contains(s, "\n"+w+"\n") {
+				exact = append(exact, e.id)
+			} else if i == 0 || e.fold[i-1] == '\n' {
 				front = append(front, e.id)
 			} else {
 				back = append(back, e.id)
 			}
 		}
 	}
-	return append(front, back...)
+	return slices.Concat(exact, front, back)
 }
 
+// localKey stands for the lists of an app without a game.
+const localKey = "@app"
+
 type hit struct {
-	ID   int  `json:"id"`
-	Name Name `json:"name"`
-	Q    int  `json:"q"`
-	RL   int  `json:"rl"`
-	IL   int  `json:"il"`
-	Slot int  `json:"slot"`
-	On   bool `json:"on"`
+	ID   int    `json:"id"`
+	Name Name   `json:"name"`
+	Q    int    `json:"q"`
+	RL   int    `json:"rl"`
+	IL   int    `json:"il"`
+	Slot int    `json:"slot"`
+	On   bool   `json:"on"`
+	Kind string `json:"kind,omitempty"`
 }
 
 func send(w http.ResponseWriter, v any) {
@@ -297,14 +305,22 @@ func (a *App) state(key string) map[string]any {
 		return chars[i].Updated > chars[j].Updated || chars[i].Updated == chars[j].Updated && chars[i].Key < chars[j].Key
 	})
 	items := []*ItemView{}
-	cur := ""
+	cur, lists := "", []string{}
 	if c != nil {
 		cur = c.Key
 		for _, id := range sortedKeys(c.List) {
 			items = append(items, a.db.view(c, id))
 		}
+		lists = c.Lists
+	} else {
+		cur, lists = localKey, a.cfg.Local.Lists
+		for _, id := range sortedKeys(a.cfg.Local.List) {
+			v := a.db.view(nil, id)
+			v.onList(a.cfg.Local.List[id])
+			items = append(items, v)
+		}
 	}
-	return map[string]any{"version": version, "chars": chars, "char": cur, "items": items, "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
+	return map[string]any{"version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
 		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
@@ -333,9 +349,50 @@ func (a *App) routes(port string) http.Handler {
 	}
 	m.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-GearCompass", version) })
 	view("/api/state", func(r *http.Request) any { return a.state(r.URL.Query().Get("char")) })
+	raters := func(c *Char) ([2]*gBuild, [2]*Rater, bool) {
+		b, auto := a.db.specs(c, a.cfg.Specs[c.Key])
+		return b, [2]*Rater{a.db.rater(c, b[0]), a.db.rater(c, b[1])}, auto
+	}
+	view("/api/home", func(r *http.Request) any {
+		c := a.char(r.URL.Query().Get("char"))
+		if c == nil {
+			return map[string]any{}
+		}
+		_, rs, _ := raters(c)
+		var here *Name
+		if in := a.db.instance(a.here); a.here != "" && in != nil {
+			here = &dungeonOf(in, -1).Name
+		}
+		q := a.db.quick(c, rs[0])
+		sort.SliceStable(q, func(i, j int) bool { return q[i].Gain.V/q[i].Effort > q[j].Gain.V/q[j].Effort })
+		if len(q) > 6 {
+			q = q[:6]
+		}
+		var l []InstSum
+		for _, i := range a.db.instList(c, rs) {
+			if i.Fit != 2 && i.Ups[0]+i.Goals > 0 {
+				l = append(l, i)
+			}
+		}
+		sort.SliceStable(l, func(i, j int) bool { return l[i].Ups[0]+5*l[i].Goals > l[j].Ups[0]+5*l[j].Goals })
+		if len(l) > 6 {
+			l = l[:6]
+		}
+		u := ""
+		if rs[0] != nil {
+			u = rs[0].Unit
+		}
+		return map[string]any{"quick": q, "inst": l, "unit": u, "gear": c.HasGear, "here": here}
+	})
 	view("/api/item", func(r *http.Request) any {
 		q := r.URL.Query()
-		return a.db.view(a.char(q.Get("char")), atoi(q.Get("id")))
+		c, id := a.char(q.Get("char")), atoi(q.Get("id"))
+		v := a.db.view(c, id)
+		if e, on := a.cfg.Local.List[id]; c == nil && on {
+			v.onList(e)
+		}
+		v.Farm = a.db.farmOf(c, id)
+		return v
 	})
 	get("/api/search", func(r *http.Request) any {
 		q := r.URL.Query()
@@ -348,20 +405,23 @@ func (a *App) routes(port string) http.Handler {
 		out := []hit{}
 		for _, id := range ids {
 			h := hit{ID: id, Name: a.db.itemName(id), Q: 1}
-			if g := a.db.g.Items[fmt.Sprint(id)]; g != nil {
+			k := fmt.Sprint(id)
+			if g := a.db.g.Items[k]; g != nil {
 				h.Q, h.RL, h.IL, h.Slot = g.Q, g.RL, g.IL, g.S
+			} else if m := a.db.g.Ritems[k]; m != nil {
+				h.Q, h.Kind = max(1, m.Q), "recipe"
+			} else if m := a.db.g.Materials[k]; m != nil {
+				h.Q, h.Kind = max(1, m.Q), "mat"
 			}
 			if c != nil {
 				_, h.On = c.List[id]
+			} else {
+				_, h.On = a.cfg.Local.List[id]
 			}
 			out = append(out, h)
 		}
 		return map[string]any{"hits": out, "total": total}
 	})
-	raters := func(c *Char) ([2]*gBuild, [2]*Rater, bool) {
-		b, auto := a.db.specs(c, a.cfg.Specs[c.Key])
-		return b, [2]*Rater{a.db.rater(c, b[0]), a.db.rater(c, b[1])}, auto
-	}
 	spec := func(b *gBuild, r *Rater) any {
 		if b == nil {
 			return nil
@@ -413,6 +473,29 @@ func (a *App) routes(port string) http.Handler {
 		return out
 	})
 	m.HandleFunc("GET /icon/{id}", a.serveIcon)
+	m.HandleFunc("GET /map/{id}", a.serveMap)
+	m.HandleFunc("GET /slot/{name}", a.serveSlot)
+	var picking atomic.Bool
+	m.HandleFunc("POST /api/pick", func(w http.ResponseWriter, r *http.Request) { // stays open as long as the dialog, so without the lock
+		if r.Header.Get("X-GearCompass") != "1" {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		if !picking.CompareAndSwap(false, true) {
+			send(w, map[string]string{})
+			return
+		}
+		defer picking.Store(false)
+		a.mu.Lock()
+		start, title := a.cfg.WowDir, "World of Warcraft"
+		a.mu.Unlock()
+		p, err := pickFolder(title, start)
+		if err != nil {
+			send(w, map[string]string{"error": err.Error()})
+			return
+		}
+		send(w, map[string]string{"path": p})
+	})
 	m.HandleFunc("GET /api/tip", a.serveTip)
 	view("/api/quick", func(r *http.Request) any {
 		q := r.URL.Query()
@@ -489,6 +572,9 @@ func (a *App) routes(port string) http.Handler {
 		Char   string  `json:"char"`
 		Items  []int   `json:"items"`
 		Op     string  `json:"op"`
+		List   string  `json:"list"`
+		N      int     `json:"n"`
+		To     string  `json:"to"`
 		WowDir *string `json:"wowDir"`
 		Lang   string  `json:"lang"`
 
@@ -520,23 +606,76 @@ func (a *App) routes(port string) http.Handler {
 	}
 	post("/api/op", func(b body) error {
 		c := a.sv.chars[b.Char]
-		if c == nil || b.Op != "add" && b.Op != "remove" || len(b.Items) > 200 {
+		local := c == nil && len(a.sv.chars) == 0
+		if local {
+			if a.cfg.Local.List == nil {
+				a.cfg.Local.List = map[int]Entry{}
+			}
+			c = &Char{List: a.cfg.Local.List, Lists: a.cfg.Local.Lists}
+		}
+		if c == nil || len(b.Items) > 200 || b.N < 0 || b.N > 99999 {
 			return fmt.Errorf("nochar")
 		}
-		for _, it := range b.Items {
-			if _, on := c.List[it]; it <= 0 || on == (b.Op == "add") {
-				continue
+		do := func(o Op) {
+			o.Char, o.T = b.Char, time.Now().Unix()
+			if local {
+				c.apply(o)
+				a.cfg.Local.List, a.cfg.Local.Lists = c.List, c.Lists
+				return
 			}
-			id := time.Now().UnixMilli()
-			if n := len(a.cfg.Ops); n > 0 && a.cfg.Ops[n-1].ID >= id {
-				id = a.cfg.Ops[n-1].ID + 1
+			o.ID = time.Now().UnixMilli()
+			if n := len(a.cfg.Ops); n > 0 && a.cfg.Ops[n-1].ID >= o.ID {
+				o.ID = a.cfg.Ops[n-1].ID + 1
 			}
-			if id <= a.sv.lastOp[c.file] {
-				id = a.sv.lastOp[c.file] + 1
+			if o.ID <= a.sv.lastOp[c.file] {
+				o.ID = a.sv.lastOp[c.file] + 1
 			}
-			o := Op{id, b.Char, it, b.Op, time.Now().Unix()}
 			a.cfg.Ops = append(a.cfg.Ops, o)
-			applyPending(a.sv, []Op{o})
+			c.apply(o)
+		}
+		switch b.Op {
+		case "add", "remove":
+			for _, it := range b.Items {
+				e, on := c.List[it]
+				if it <= 0 || b.Op == "remove" && !on || b.Op == "add" && on && e.L == b.List && e.N == b.N {
+					continue
+				}
+				o := Op{Item: it, Op: b.Op}
+				if b.Op == "add" {
+					o.List, o.N = b.List, b.N
+				}
+				do(o)
+			}
+		case "newlist", "rename":
+			name := b.List
+			if b.Op == "rename" {
+				name = b.To
+			}
+			name, err := c.listName(name)
+			if err != nil || len(c.Lists) >= 20 {
+				return fmt.Errorf("listname")
+			}
+			if b.Op == "rename" {
+				do(Op{Op: "rename", List: b.List, To: name})
+			} else {
+				do(Op{Op: "newlist", List: name})
+			}
+		case "dellist":
+			do(Op{Op: "dellist", List: b.List})
+		case "import": // what was collected before the game was connected
+			for _, l := range a.cfg.Local.Lists {
+				if name, err := c.listName(l); err == nil {
+					do(Op{Op: "newlist", List: name})
+				}
+			}
+			for _, id := range sortedKeys(a.cfg.Local.List) {
+				if _, on := c.List[id]; !on {
+					do(Op{Op: "add", Item: id, List: a.cfg.Local.List[id].L, N: a.cfg.Local.List[id].N})
+				}
+			}
+			a.cfg.Local = Local{}
+		default:
+			return fmt.Errorf("op")
 		}
 		a.save()
 		a.writeAppData()

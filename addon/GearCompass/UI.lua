@@ -8,6 +8,9 @@ local tab = "goals"
 local picked               -- instance chosen by hand on the dungeon tab
 local browse               -- the list of all dungeons, although the player is inside one
 local used                 -- height of the rows drawn
+local listBtn, menu
+local function onList(e) local c = ns.me.cur; return not c or (e.l or "") == c end -- cur: nil for all, "" for the first list
+local function listName(l) return l == "" and L.goals or l end
 
 -- ------------------------------------------------------------------ rows
 local function row(i)
@@ -130,20 +133,24 @@ end
 local function drawGoals()
   local n, all, have = 0, 0, 0
   local owned = ns.me.count or {}
-  for id in pairs(ns.list()) do
-    all = all + 1
-    if (owned[id] or 0) > 0 then have = have + 1 end
+  if ns.me.cur and ns.me.cur ~= "" and not ns.knownList(ns.me.cur) then ns.me.cur = nil end
+  for id, e in pairs(ns.list()) do
+    if onList(e) then
+      all = all + 1
+      if ns.done(id) then have = have + 1 end
+    end
   end
-  top("scene_ruins", L.mygoals, all == 0 and "" or (all == 1 and L.oneItem or L.nItems:format(all)) .. (have > 0 and ", " .. L.nHave:format(have) or ""))
+  top("scene_ruins", ns.me.cur and listName(ns.me.cur) or L.mygoals, all == 0 and "" or (all == 1 and L.oneItem or L.nItems:format(all)) .. (have > 0 and ", " .. L.nHave:format(have) or ""))
   local function line(id, hit)
     n = n + 1
     local r = itemRow(n, id)
     local _, _, rl = ns.item(id)
     local info = ns.app.info and ns.app.info[id]
     r.info:SetText(info and info[ns.lang()] or (rl and rl > 0 and (LEVEL .. " " .. rl) or ""))
-    r.tag:SetText((owned[id] or 0) > 0 and L.have or "")
+    local e = ns.list()[id]
+    r.tag:SetText(e and ns.done(id) and L.have or e and e.n and (owned[id] or 0) .. " / " .. e.n or "")
     if hit then
-      r.click = function() ns.add(id); box:SetText(""); box:ClearFocus() end
+      r.click = function() ns.add(id, nil, ns.me.cur); box:SetText(""); box:ClearFocus() end
     else
       right(r, -32)
       r.del:Show()
@@ -153,7 +160,7 @@ local function drawGoals()
     for _, e in ipairs(results) do line(e.id, true) end
   else
     local ids = {}
-    for id in pairs(ns.list()) do ids[#ids + 1] = id end
+    for id, e in pairs(ns.list()) do if onList(e) then ids[#ids + 1] = id end end
     table.sort(ids, function(a, b)
       local ta, tb = ns.list()[a].t or 0, ns.list()[b].t or 0
       if ta ~= tb then return ta > tb end
@@ -243,6 +250,9 @@ function ns.refresh()
   syncBtn.label:SetText(L.sync)
   local specs, spec = ns.specs(), ns.spec()
   box.frame:SetShown(goals)
+  listBtn:SetShown(goals)
+  listBtn.label:SetText(ns.me.cur and listName(ns.me.cur) or L.all)
+  if not goals then menu:Hide() end
   box.ph:SetText(L.search)
   box.ph:SetShown(box:GetText() == "")
   specBtn:SetShown(not goals and spec ~= nil)
@@ -393,7 +403,7 @@ local function build()
 
   local f = CreateFrame("Frame", nil, win)
   f:SetPoint("TOPLEFT", 14, -154)
-  f:SetPoint("TOPRIGHT", -12, -154)
+  f:SetPoint("TOPRIGHT", -170, -154)
   f:SetHeight(26)
   local fill = ns.flat(f, "BACKGROUND", 1, 0.045, 0.035, 0.025)
   fill:SetAllPoints()
@@ -414,6 +424,73 @@ local function build()
   box.ph:SetPoint("LEFT", 1, 0)
   box.ph:SetPoint("RIGHT", 0, 0)
 
+  -- choose a list, or type the name of a new one
+  listBtn = ns.button(win, 150, 26, "dark")
+  listBtn:SetPoint("TOPRIGHT", -12, -154)
+  menu = CreateFrame("Frame", nil, win)
+  menu:SetPoint("TOPRIGHT", listBtn, "BOTTOMRIGHT", 0, -2)
+  menu:SetFrameLevel(win:GetFrameLevel() + 30)
+  menu:EnableMouse(true)
+  menu:Hide()
+  local mb = ns.flat(menu, "BACKGROUND", 0, 0.06, 0.045, 0.03)
+  mb:SetAllPoints()
+  ns.line(menu, 0.79, 0.59, 0.24, 1)
+  menu.rows = {}
+  local new = CreateFrame("EditBox", "GearCompassNewList", menu)
+  new:SetSize(200, 26)
+  new:SetFontObject("GearCompassText")
+  new:SetAutoFocus(false)
+  new:SetMaxLetters(30)
+  new.ph = ns.text(new, "small")
+  new.ph:SetPoint("LEFT", 1, 0)
+  new:SetScript("OnTextChanged", function(self) self.ph:SetShown(self:GetText() == "") end)
+  new:SetScript("OnEscapePressed", function(self) self:ClearFocus(); menu:Hide() end)
+  local function choose(l)
+    ns.me.cur = l
+    menu:Hide()
+    scroll:to(0)
+    ns.refresh()
+  end
+  new:SetScript("OnEnterPressed", function(self)
+    local l = ns.newList(self:GetText())
+    if l then self:SetText(""); self:ClearFocus(); choose(l) end
+  end)
+  local function open()
+    local l = { false, "" }
+    for _, x in ipairs(ns.lists()) do l[#l + 1] = x end
+    for i = 1, math.max(#l, #menu.rows) do
+      local b = menu.rows[i]
+      if not b then
+        b = CreateFrame("Button", nil, menu)
+        b:SetSize(216, 26)
+        b:SetPoint("TOPLEFT", 2, -2 - (i - 1) * 26)
+        b.name = ns.text(b, "bold")
+        b.name:SetPoint("LEFT", 8, 0)
+        b.name:SetPoint("RIGHT", -40, 0)
+        b.num = ns.text(b, "small", "RIGHT")
+        b.num:SetPoint("RIGHT", -8, 0)
+        local hl = ns.flat(b, "HIGHLIGHT", 0, 1, 0.85, 0.5, 0.14)
+        hl:SetAllPoints()
+        menu.rows[i] = b
+      end
+      b:SetShown(l[i] ~= nil)
+      if l[i] ~= nil then
+        local k = l[i] or nil
+        local n = 0
+        for _, e in pairs(ns.list()) do if not k or (e.l or "") == k then n = n + 1 end end
+        b.name:SetText(k and listName(k) or L.all)
+        b.num:SetText(tostring(n))
+        b:SetScript("OnClick", function() choose(k) end)
+      end
+    end
+    new:ClearAllPoints()
+    new:SetPoint("TOPLEFT", 10, -4 - #l * 26)
+    new.ph:SetText(L.newlist)
+    menu:SetSize(220, #l * 26 + 34)
+    menu:Show()
+  end
+  listBtn:SetScript("OnClick", function() if menu:IsShown() then menu:Hide() else open() end end)
+
   buildScroll()
   hint = ns.text(win, "text", "CENTER")
   hint:SetWordWrap(true)
@@ -423,13 +500,13 @@ local function build()
   box:SetScript("OnTextChanged", onText)
   box:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
   box:SetScript("OnEnterPressed", function(self)
-    if results and results[1] then ns.add(results[1].id); self:SetText("") end
+    if results and results[1] then ns.add(results[1].id, nil, ns.me.cur); self:SetText("") end
     self:ClearFocus()
   end)
   -- drop an item from the bags on the window
   local function drop()
     local kind, id = GetCursorInfo()
-    if kind == "item" then ClearCursor(); ns.add(id) end
+    if kind == "item" then ClearCursor(); ns.add(id, nil, ns.me.cur) end
   end
   win:SetScript("OnReceiveDrag", drop)
   win:SetScript("OnMouseUp", drop)

@@ -311,6 +311,9 @@ type DB struct {
 	f        *factionFile
 	p        *profFile
 	de       *deFile
+	farm     *farmFile
+	areas    map[int]int // map of the game -> zone
+	zoneName map[int]Name
 	drops    map[int][]drop
 	rewards  map[int][]int // item -> quests
 	choice   map[[2]int]bool
@@ -322,6 +325,7 @@ type DB struct {
 	factions map[int]*fFaction
 	repq     map[int][][2]int // faction -> quest, amount
 	search   []searchEntry
+	goods    []searchEntry // materials and recipes
 	maps     map[int]Name
 	Date     time.Time
 	bossLoot map[instRef][]bossItem
@@ -375,9 +379,11 @@ func loadDB(dir string) (*DB, error) {
 			}
 			if ok && st.ModTime().After(embeddedDate) {
 				date = st.ModTime()
-				if b, err := os.ReadFile(filepath.Join(dir, "de.json.gz")); err == nil {
-					if x, err := gunzip(b); err == nil {
-						raw["de"] = x
+				for _, n := range []string{"de", "farm"} {
+					if b, err := os.ReadFile(filepath.Join(dir, n+".json.gz")); err == nil {
+						if x, err := gunzip(b); err == nil {
+							raw[n] = x
+						}
 					}
 				}
 			} else {
@@ -385,7 +391,7 @@ func loadDB(dir string) (*DB, error) {
 			}
 		}
 	}
-	for _, n := range []string{"gear", "loot", "quests", "factions", "professions", "de"} {
+	for _, n := range []string{"gear", "loot", "quests", "factions", "professions", "de", "farm"} {
 		if raw[n] == nil {
 			b, err := embedded.ReadFile("data/" + n + ".json.gz")
 			if err != nil {
@@ -443,6 +449,24 @@ func refreshData(dir string, old *DB, repo string) (*DB, error) {
 			raw["de"], _ = gunzip(b)
 		}
 	}
+	var farm []byte
+	if repo != "" {
+		if b, err := fetch(rawBase+repo+"/data/farm.json.gz", 20<<20); err == nil {
+			if x, err := gunzip(b); err == nil && len(x) > 100000 && json.Valid(x) {
+				farm, raw["farm"] = b, x
+			}
+		}
+	}
+	if farm == nil {
+		b, err := os.ReadFile(filepath.Join(dir, "farm.json.gz"))
+		if err != nil {
+			b, _ = embedded.ReadFile("data/farm.json.gz")
+		}
+		if raw["farm"], err = gunzip(b); err != nil {
+			b, _ = embedded.ReadFile("data/farm.json.gz")
+			raw["farm"], _ = gunzip(b)
+		}
+	}
 	db, err := buildDB(raw)
 	if err != nil {
 		return nil, err
@@ -455,6 +479,11 @@ func refreshData(dir string, old *DB, repo string) (*DB, error) {
 	}
 	if deb != nil {
 		if err := writeFile(filepath.Join(dir, "de.json.gz"), deb); err != nil {
+			return nil, err
+		}
+	}
+	if farm != nil {
+		if err := writeFile(filepath.Join(dir, "farm.json.gz"), farm); err != nil {
 			return nil, err
 		}
 	}
@@ -487,7 +516,7 @@ func fold(s string) string {
 }
 
 func buildDB(raw map[string][]byte) (*DB, error) {
-	d := &DB{g: &gearFile{}, l: &lootFile{}, q: &questFile{}, f: &factionFile{}, p: &profFile{}, de: &deFile{},
+	d := &DB{g: &gearFile{}, l: &lootFile{}, q: &questFile{}, f: &factionFile{}, p: &profFile{}, de: &deFile{}, farm: &farmFile{},
 		drops: map[int][]drop{}, rewards: map[int][]int{}, choice: map[[2]int]bool{}, vendors: map[int][]vendorRef{},
 		recipes: map[int]*recipe{}, crafted: map[int][]int{}, npcInst: map[int]instRef{}, objInst: map[int]instRef{},
 		factions: map[int]*fFaction{}, repq: map[int][][2]int{}, maps: map[int]Name{}, bossLoot: map[instRef][]bossItem{}, questsIn: map[int][]int{}, t05quest: map[int]bool{}}
@@ -496,6 +525,12 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 			return nil, fmt.Errorf("%s: %w", n, err)
 		}
 	}
+	if raw["farm"] != nil {
+		if err := json.Unmarshal(raw["farm"], d.farm); err != nil {
+			d.farm = &farmFile{}
+		}
+	}
+	d.joinZones()
 	for k, m := range d.de.Maps {
 		d.maps[atoi(k)] = nm(m.N, m.De)
 	}
@@ -800,6 +835,18 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 	for _, l := range d.questsIn {
 		sort.Ints(l)
 	}
+	d.joinFarm()
+	for k, m := range d.g.Materials {
+		if d.g.Items[k] == nil && m.N != "" {
+			d.goods = append(d.goods, searchEntry{atoi(k), fold(m.N + "\n" + m.De)})
+		}
+	}
+	for k, m := range d.g.Ritems {
+		if d.g.Items[k] == nil && m.N != "" {
+			d.goods = append(d.goods, searchEntry{atoi(k), fold(m.N + "\n" + m.De)})
+		}
+	}
+	sort.Slice(d.goods, func(a, b int) bool { return d.goods[a].id < d.goods[b].id })
 	for k, i := range d.g.Items {
 		d.search = append(d.search, searchEntry{atoi(k), fold(i.N + "\n" + i.De)})
 	}
@@ -883,6 +930,7 @@ type Place struct {
 	X    float64 `json:"x,omitempty"`
 	Y    float64 `json:"y,omitempty"`
 	Inst int     `json:"inst,omitempty"`
+	Area int     `json:"area,omitempty"`
 }
 
 func (d *DB) itemName(id int) Name {
@@ -979,7 +1027,7 @@ func (d *DB) thing(obj bool, id int) (Name, *Place, *gNpc) {
 			}
 		} else if len(t.Place) == 3 {
 			if z, ok := d.maps[int(t.Place[0])]; ok {
-				p = &Place{Zone: z, X: t.Place[1] * 100, Y: t.Place[2] * 100}
+				p = &Place{Zone: z, X: t.Place[1] * 100, Y: t.Place[2] * 100, Area: d.areas[int(t.Place[0])]}
 			}
 		}
 	}
@@ -998,7 +1046,23 @@ func (d *DB) thing(obj bool, id int) (Name, *Place, *gNpc) {
 					p = &Place{Zone: *in, Inst: g.I}
 				}
 			} else if z := d.g.Zones[strconv.Itoa(g.Z)]; z != nil {
-				p = &Place{Zone: nm(z.N, z.De), X: g.X, Y: g.Y}
+				p = &Place{Zone: nm(z.N, z.De), X: g.X, Y: g.Y, Area: d.areas[z.M]}
+			}
+		}
+	}
+	if f := map[bool]map[string]*farmNpc{false: d.farm.Npcs, true: d.farm.Objects}[obj][k]; f != nil && n.En == "" {
+		if de == "" {
+			de = f.De
+		}
+		n = nm(f.N, de)
+		if p == nil && f.I != 0 {
+			if in := d.instName(f.I); in != nil {
+				p = &Place{Zone: *in, Inst: f.I}
+			}
+		}
+		for z, s := range f.S {
+			if a := atoi(z); p == nil && len(s) >= 3 && d.zoneName[a].En != "" {
+				p = &Place{Zone: d.zoneName[a], X: float64(s[1]) / 10, Y: float64(s[2]) / 10, Area: a}
 			}
 		}
 	}

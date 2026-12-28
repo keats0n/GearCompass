@@ -17,7 +17,7 @@ Neue Itemdaten holt sie ohne Klick. Fehlende deutsche Namen lädt sie von Wowhea
 
 ## Im Spiel
 
-- `/gc` öffnet das Fenster mit „Ziele“ und „Dungeon“. Der Knopf an der Minikarte tut dasselbe.
+- `/gc` öffnet das Fenster mit deinen Listen („To Get“) und „Dungeon“. Der Knopf an der Minikarte tut dasselbe.
 - Beim Betreten eines Dungeons oder Raids zeigt ein Hinweis die besten Upgrades.
 - Strg+Alt+Klick auf ein Item macht es zum Ziel.
 - `/gc add <Name, ID oder Link>`, `/gc sync`, `/gc lang de` oder `en`
@@ -31,7 +31,8 @@ Es gibt keine offizielle Liste von Blizzard. Die App vergleicht Wowhead, wowtbc.
 ## Grenzen
 
 - Die Bewertung ist eine Schätzung: Hitcap, Setboni, Verzauberungen und viele Spezialeffekte zählen nicht mit. Unter Stufe 60 sind die Gewichte Faustregeln.
-- Für rund 1.200 der 12.547 Items ist noch keine Quelle bekannt, vor allem für neue Forever-Items.
+- Fundorte und Dropchancen von Materialien stammen aus Spielerdaten, ein Teil davon aus Classic.
+- Für rund 1.100 der 12.547 Items ist noch keine Quelle bekannt, vor allem für neue Forever-Items.
 - Manche Dropchancen stammen aus Classic. Die App schreibt es dann dazu.
 
 Einstellungen liegen unter `%AppData%\GearCompass`.
@@ -69,7 +70,8 @@ GPL-3.0, see LICENSE. Data:
 - Icon names: https://github.com/wowdev/wow-listfile
 - Fonts: Almendra and Alegreya Sans (SIL Open Font License), see FONTS-LICENSE.txt
 - Talent trees, best in slot lists, tier 0.5 and Undermine Reals: ForeverTrackerPlus (GPL-3.0), https://github.com/imfleek/ForeverTrackerPlus
-- QuestieDB, German names and quest requirements (GPL-3.0 terms): https://github.com/Questie/QuestieDB
+- Where materials and recipes drop: forever-db (GPL-3.0; merges QuestieDB, VMaNGOS, cMaNGOS, AllTheThings, pfQuest and Drop Tables by the Drop Tables contributors, CC BY-SA 4.0), https://github.com/Woulve/forever-db
+- QuestieDB, places, German names and quest requirements (GPL-3.0 terms): https://github.com/Questie/QuestieDB
 - Data: Danpiel's LibForeverLoot, LibForeverFactions, LibForeverProfessions and LibForeverQuests (MIT), built from World of Warcraft: Forever's game data (names and game content (c) Blizzard Entertainment), EG Link data by Efficient Games (https://efficient.games, CC BY 4.0, changed: combined, filtered, rounded) and AllTheThings (MIT).
 
 Not affiliated with or endorsed by Blizzard Entertainment.

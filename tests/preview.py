@@ -129,6 +129,9 @@ def shot(name,root,m=14):
 if LANG=='en': G.GearCompassDB.lang='en'
 LUA.execute('SlashCmdList.GEARCOMPASS("")'); W=G.GearCompassFrame; shot('goals',W)
 LUA.execute('GearCompassSearch:SetText("sch")'); shot('search',W); LUA.execute('GearCompassSearch:SetText("")')
+ns.newList('Pre-Raid'); ns.newList('Mats Schneiderei'); ns.add(14256,True,'Mats Schneiderei'); ns.refresh()
+for b in list(W.kids.values()):
+    if b.label and b.label.text in ('Alle Listen','All lists'): b.scripts.OnClick(b); shot('lists',W); b.scripts.OnClick(b)
 ns.openDungeon(); shot('choice',W)
 LUA.execute('N0=0; SIM.zone="x"; SIM.map=329; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS()')
 bn=[k for k in G.UIParent.kids.values() if k.kind=='Button' and k.shown]; [shot('banner',b) for b in bn[-1:]]

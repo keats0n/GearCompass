@@ -20,16 +20,17 @@ jobs:
           git clone -q --depth 1 https://github.com/ZenialAddons/Zenial-Gear-Data /tmp/kb/Zenial-Gear-Data
           git clone -q --depth 1 https://github.com/Danpiel/foreverdata /tmp/kb/foreverdata
           git clone -q --depth 1 https://github.com/Questie/QuestieDB /tmp/kb/qdb
+          git clone -q --depth 1 https://github.com/Woulve/forever-db /tmp/kb/forever-db || true
           git clone -q --depth 1 https://github.com/imfleek/ForeverTrackerPlus /tmp/kb/ref_ForeverTrackerPlus || true
           mkdir /tmp/kb/lfdata
           curl -sfL -o /tmp/kb/lfdata/lf.csv https://github.com/wowdev/wow-listfile/releases/latest/download/community-listfile.csv || rm -f /tmp/kb/lfdata/lf.csv
           python3 -I tools/prep.py /tmp/kb
       - name: Publish
         run: |
-          cp data/de.json.gz /tmp/de.json.gz
+          cp data/de.json.gz data/farm.json.gz /tmp/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -q --orphan data-new
           git rm -rfq --cached . && git clean -fdxq
-          cp /tmp/de.json.gz .
-          git add de.json.gz && git commit -qm "German names" && git push -qf origin HEAD:data
+          cp /tmp/de.json.gz /tmp/farm.json.gz .
+          git add de.json.gz farm.json.gz && git commit -qm "German names and places" && git push -qf origin HEAD:data

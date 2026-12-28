@@ -79,6 +79,29 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
 	w.Write(b)
 }
 
+// serveSlot: the empty slots of the game's character window.
+func (a *App) serveSlot(w http.ResponseWriter, r *http.Request) {
+	n := r.PathValue("name")
+	switch n {
+	case "head", "neck", "shoulder", "chest", "wrists", "hands", "waist", "legs", "feet", "finger", "trinket", "mainhand", "ranged":
+	default:
+		n = ""
+	}
+	if n == "" || a.noNet() {
+		http.NotFound(w, r)
+		return
+	}
+	n = "inventoryslot_" + n + ".jpg"
+	b, err := cached(filepath.Join(a.dir, "icons", n), 1<<62, iconBase+n, 1<<20, isJPEG)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "max-age=604800")
+	w.Write(b)
+}
+
 type tip struct {
 	Name    string `json:"name"`
 	Quality int    `json:"quality"`

@@ -3,7 +3,7 @@ local ADDON, ns = ...
 -- ------------------------------------------------------------------ language
 local T = {
   enUS = {
-    title = "GearCompass", search = "Item name, ID, Wowhead link or shift-click an item",
+    title = "GearCompass", search = "Search, or shift-click an item",
     empty = "Your list is empty. Type an item name above, or Ctrl+Alt+click an item anywhere in the game.",
     sync = "Sync with app", syncTip = "Reloads the interface. WoW only writes addon data to disk on a reload or logout, so this is what sends your list to the PC app and fetches changes from it.",
     added = "%s is on your list.", exists = "%s is already on your list.", removed = "%s removed from your list.",
@@ -13,18 +13,18 @@ local T = {
     remove = "Click: remove from list", combat = "Not possible in combat.",
     help = "/gc – open list   /gc add <item>   /gc sync   /gc lang de|en",
     minimap = "Click: open or close GearCompass",
-    goals = "Goals", dungeon = "Dungeon", upgrades = "%d upgrades in %s", oneIn = "1 upgrade in %s", showall = "Click to see all of them",
+    goals = "To Get", all = "All lists", newlist = "New list, then Enter", dungeon = "Dungeon", upgrades = "%d upgrades in %s", oneIn = "1 upgrade in %s", showall = "Click to see all of them",
     noups = "No upgrade for you here.", needsync = "Sync with the app once, then your upgrades show up here.",
     stale = "You reached level 60. Sync once so the rating fits.", choose = "Pick a dungeon or raid", back = "All dungeons",
     replaces = "replaces %s", empty_slot = "slot is still empty", inbags = "%s in your bags or bank is better", quest = "Quest: %s",
     trash = "Trash", shared = "Several bosses", effect = "special effect not counted", levels = "Level %d–%d",
     ap = "attack power", sp = "spell power", heal = "healing", pt = "points", spec = "Rated for %s", unknownItem = "Item %d",
-    mygoals = "Your goals", nItems = "%d items", oneItem = "1 item", nHave = "%d of them owned", dungeons = "Dungeons and raids", goal = "your goal",
+    mygoals = "All lists", nItems = "%d items", oneItem = "1 item", nHave = "%d of them owned", dungeons = "Dungeons and raids", goal = "your goal",
     nFor = "%d upgrades for %s", oneFor = "1 upgrade for %s", rated = "Specialization: %s", relaunch = "Start WoW again once to load the new look.",
     pending = "Unsent changes. Click “%s”.",
   },
   deDE = {
-    title = "GearCompass", search = "Itemname, ID, Wowhead-Link oder Item per Umschalt-Klick",
+    title = "GearCompass", search = "Item suchen oder Umschalt-Klick",
     empty = "Deine Liste ist leer. Tippe oben einen Itemnamen ein oder klicke irgendwo im Spiel mit Strg+Alt auf ein Item.",
     sync = "Mit App abgleichen", syncTip = "Lädt das Interface neu. WoW schreibt Addon-Daten nur beim Neuladen oder Ausloggen auf die Festplatte. So gelangt deine Liste in die PC-App, und Änderungen aus der App kommen ins Spiel.",
     added = "%s steht jetzt auf deiner Liste.", exists = "%s steht schon auf deiner Liste.", removed = "%s wurde von der Liste entfernt.",
@@ -34,13 +34,13 @@ local T = {
     remove = "Klick: von der Liste entfernen", combat = "Im Kampf nicht möglich.",
     help = "/gc – Liste öffnen   /gc add <Item>   /gc sync   /gc lang de|en",
     minimap = "Klick: GearCompass öffnen oder schließen",
-    goals = "Ziele", dungeon = "Dungeon", upgrades = "%d Upgrades in %s", oneIn = "1 Upgrade in %s", showall = "Klick: alle anzeigen",
+    goals = "To Get", all = "Alle Listen", newlist = "Neue Liste, dann Enter", dungeon = "Dungeon", upgrades = "%d Upgrades in %s", oneIn = "1 Upgrade in %s", showall = "Klick: alle anzeigen",
     noups = "Hier gibt es kein Upgrade für dich.", needsync = "Gleiche einmal mit der App ab, dann erscheinen hier deine Upgrades.",
     stale = "Du hast Stufe 60 erreicht. Gleiche einmal ab, damit die Bewertung passt.", choose = "Wähle einen Dungeon oder Raid", back = "Alle Dungeons",
     replaces = "ersetzt %s", empty_slot = "Slot ist noch leer", inbags = "%s in Tasche oder Bank ist besser", quest = "Quest: %s",
     trash = "Trash", shared = "Mehrere Bosse", effect = "Spezialeffekt nicht eingerechnet", levels = "Stufe %d–%d",
     ap = "Angriffskraft", sp = "Zaubermacht", heal = "Heilung", pt = "Punkte", spec = "Bewertet für %s", unknownItem = "Item %d",
-    mygoals = "Deine Ziele", nItems = "%d Items", oneItem = "1 Item", nHave = "%d davon hast du schon", dungeons = "Dungeons und Raids", goal = "dein Ziel",
+    mygoals = "Alle Listen", nItems = "%d Items", oneItem = "1 Item", nHave = "%d davon hast du schon", dungeons = "Dungeons und Raids", goal = "dein Ziel",
     nFor = "%d Upgrades für %s", oneFor = "1 Upgrade für %s", rated = "Spezialisierung: %s", relaunch = "Starte WoW einmal neu, damit der neue Look geladen wird.",
     pending = "Deine Änderungen sind noch nicht in der App. Klicke auf „%s“.",
   },
@@ -89,21 +89,21 @@ end
 local FOLD = { ["Ä"] = "ä", ["Ö"] = "ö", ["Ü"] = "ü" }
 local function fold(s) return (s:gsub("\195[\132\150\156]", FOLD):lower()) end
 
+-- full matches first, then names that start with the text, then the rest
 function ns.search(text, limit)
   local want = fold(text)
-  local out, late = {}, {}
+  local full, start, late, out = {}, {}, {}, {}
   if #want < 2 then return out end
   for _, e in ipairs(order) do
-    if not e.folded then e.folded = fold(e.key) end
-    local at = e.folded:find(want, 1, true)
-    if at then
-      if at == 1 or e.folded:sub(at - 1, at - 1) == "\n" then out[#out + 1] = e else late[#late + 1] = e end
-      if #out >= limit then break end
+    if not e.folded then e.folded = "\n" .. fold(e.key) .. "\n" end
+    if e.folded:find(want, 1, true) then
+      local at = e.folded:find("\n" .. want, 1, true)
+      local to = e.folded:find("\n" .. want .. "\n", 1, true) and full or at and start or late
+      if #to < limit then to[#to + 1] = e end
     end
   end
-  for _, e in ipairs(late) do
-    if #out >= limit then break end
-    out[#out + 1] = e
+  for _, l in ipairs({ full, start, late }) do
+    for _, e in ipairs(l) do if #out < limit then out[#out + 1] = e end end
   end
   return out
 end
@@ -134,7 +134,31 @@ function ns.list() return ns.me and ns.me.list or {} end
 
 function ns.has(id) return ns.me and ns.me.list[id] ~= nil end
 
-function ns.add(id, quiet)
+-- every item is on one list; entries without a name belong to the first one, "To Get"
+function ns.lists() return ns.me and ns.me.lists or {} end
+local function known(name)
+  for i, l in ipairs(ns.lists()) do if l == name then return i end end
+end
+ns.knownList = known
+
+function ns.newList(name)
+  name = (name or ""):gsub("[%c|\"\\]", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+  if not ns.me or name == "" or #name > 30 or name:lower() == "to get" then return end
+  for _, l in ipairs(ns.lists()) do if l:lower() == name:lower() then return l end end
+  if #ns.lists() >= 20 then return end
+  ns.me.lists = ns.me.lists or {}
+  ns.me.lists[#ns.me.lists + 1] = name
+  ns.dirty = true
+  return name
+end
+
+-- enough of it in bags, bank or on the character
+function ns.done(id)
+  local e = ns.me.list[id]
+  return (ns.me.count and ns.me.count[id] or 0) >= math.max(1, e and e.n or 1)
+end
+
+function ns.add(id, quiet, list)
   if not ns.me then return end
   local name, q = ns.item(id)
   local text = ns.color(q) .. name .. "|r"
@@ -142,7 +166,7 @@ function ns.add(id, quiet)
     if not quiet then ns.print(L.exists:format(text)) end
     return
   end
-  ns.me.list[id] = { t = GetServerTime() }
+  ns.me.list[id] = { t = GetServerTime(), l = list and known(list) and list or nil }
   ns.dirty = true
   if not quiet then ns.print(L.added:format(text)) end
   if ns.refresh then ns.refresh() end
@@ -332,7 +356,20 @@ local function applyOps()
     if op.id > last then
       local c = GearCompassDB.chars[op.char]
       if c then
-        if op.op == "add" then c.list[op.item] = c.list[op.item] or { t = op.t } else c.list[op.item] = nil end
+        local at
+        c.lists = c.lists or {}
+        for i, l in ipairs(c.lists) do if l == op.l then at = i end end
+        if op.op == "add" then
+          local e = c.list[op.item] or { t = op.t }
+          e.l = at and op.l or nil
+          e.n = op.n and op.n > 0 and op.n or nil
+          c.list[op.item] = e
+        elseif op.op == "remove" then c.list[op.item] = nil
+        elseif op.op == "newlist" then if not at and op.l ~= "" then c.lists[#c.lists + 1] = op.l end
+        elseif at then -- rename, dellist: the items of a deleted list go to the first one
+          if op.op == "rename" then c.lists[at] = op.to else table.remove(c.lists, at) end
+          for _, e in pairs(c.list) do if e.l == op.l then e.l = op.to ~= "" and op.to or nil end end
+        end
       end
       GearCompassDB.lastOp = op.id
     end

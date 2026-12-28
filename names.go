@@ -128,6 +128,14 @@ func (d *DB) addNames(got map[string]map[string]nameEntry) {
 			}
 		}
 	}
+	for i, e := range d.goods {
+		k := strconv.Itoa(e.id)
+		if m := d.g.Materials[k]; m != nil {
+			d.goods[i].fold = fold(m.N + "\n" + m.De)
+		} else if m := d.g.Ritems[k]; m != nil {
+			d.goods[i].fold = fold(m.N + "\n" + m.De)
+		}
+	}
 	for i, e := range d.search {
 		if g := d.g.Items[strconv.Itoa(e.id)]; g != nil {
 			d.search[i].fold = fold(g.N + "\n" + g.De)

@@ -14,7 +14,8 @@ type Char struct {
 	Recipes, Scanned          map[int]bool
 	Done, Log                 map[int]bool
 	HasQuests, HasGear        bool
-	List                      map[int]int // item -> time added
+	List                      map[int]Entry
+	Lists                     []string // besides "To Get"
 	Equip, Bag, Bank          map[int]int
 	Extra                     map[int]map[string]float64
 	Tree                      int
@@ -76,6 +77,7 @@ type Mat struct {
 	Vendor int    `json:"vendor,omitempty"`
 	Craft  *Name  `json:"craft,omitempty"`
 	From   *Brief `json:"from,omitempty"`
+	Zones  []Name `json:"zones,omitempty"`
 }
 type Pattern struct {
 	ID   int   `json:"id"`
@@ -144,6 +146,11 @@ type ItemView struct {
 	Owned    int            `json:"owned"`
 	OnList   bool           `json:"onList"`
 	Added    int            `json:"added"`
+	List     string         `json:"list,omitempty"`
+	Need     int            `json:"need,omitempty"`
+	Mat      bool           `json:"mat,omitempty"` // a trade good
+	Farm     *Farm          `json:"farm,omitempty"`
+	Zones    []Name         `json:"zones,omitempty"`
 	State    string         `json:"state"` // owned, ready, missing, closed, blocked, unknown
 	MapHints []int          `json:"maps,omitempty"`
 }
@@ -650,7 +657,7 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 				}
 			}
 		}
-		if !w.Order && (w.Learned == "no" || w.Learned == "unknown" && c != nil) && w.Kind != "auto" {
+		if !w.Order && w.Learned != "yes" && w.Kind != "auto" {
 			q := Req{K: "recipe", S: "miss", ID: sp}
 			if w.Learned == "unknown" {
 				q.S = "unknown"
@@ -729,8 +736,10 @@ func (d *DB) mat(c *Char, id, need int) Mat {
 		m.Vendor = g.Vp
 	}
 	if m.Vendor == 0 {
+		m.Zones = d.farmZones(c, id)
 		if s := d.crafted[id]; len(s) > 0 {
 			m.Craft = d.profName(d.recipes[s[0]].prof)
+		} else if len(m.Zones) > 0 {
 		} else if b := d.briefs(id, 1); len(b) > 0 {
 			m.From = &b[0]
 		}
@@ -759,7 +768,7 @@ func (w *Way) rate(c *Char) {
 		case "recipe":
 			s += 8
 			if len(w.Pats) > 0 && len(w.Pats[0].Ways) > 0 {
-				s += math.Min(40, w.Pats[0].Ways[0].score/2)
+				s += math.Min(20, w.Pats[0].Ways[0].score/2)
 			}
 		case "key":
 			s += 30
@@ -867,10 +876,21 @@ func (d *DB) view(c *Char, id int) *ItemView {
 	}
 	if c != nil {
 		v.Owned = c.Count[id]
-		v.Added, v.OnList = c.List[id]
+		if e, on := c.List[id]; on {
+			v.onList(e)
+		}
+	}
+	if g == nil {
+		v.Mat = d.g.Ritems[strconv.Itoa(id)] == nil
+		if m := d.g.Materials[strconv.Itoa(id)]; m != nil && m.Q > 0 {
+			v.Q = m.Q
+		}
+		if v.Mat {
+			v.Zones = d.farmZones(c, id)
+		}
 	}
 	switch {
-	case v.Owned > 0:
+	case v.Owned >= max(1, v.Need):
 		v.State = "owned"
 	case len(v.Ways) == 0:
 		v.State = "unknown"
@@ -884,6 +904,10 @@ func (d *DB) view(c *Char, id int) *ItemView {
 		v.State = "ready"
 	}
 	return v
+}
+
+func (v *ItemView) onList(e Entry) {
+	v.OnList, v.Added, v.List, v.Need = true, e.T, e.L, e.N
 }
 
 func hasMiss(l []Req) bool {

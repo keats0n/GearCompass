@@ -168,7 +168,7 @@ function ns.lootRows(list)
     for i = 1, #ids, step do
       local id = ids[i]
       local g, over, beaten = ns.gain(id)
-      local goal = ns.has(id) and (ns.me.count and ns.me.count[id] or 0) == 0
+      local goal = ns.has(id) and not ns.done(id)
       if g or goal then
         part[#part + 1] = { id = id, gain = g, over = over, beaten = beaten, goal = goal, chance = chances and ids[i + 1] or 0, from = wing and head .. ", " .. wing or head }
         if g and not beaten and not seen[id] then total = total + 1; top[#top + 1] = part[#part] end

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,12 +22,29 @@ var addonFiles embed.FS
 type Op struct {
 	ID   int64  `json:"id"`
 	Char string `json:"char"`
-	Item int    `json:"item"`
-	Op   string `json:"op"`
+	Item int    `json:"item,omitempty"`
+	Op   string `json:"op"` // add, remove, newlist, rename, dellist
 	T    int64  `json:"t"`
+	List string `json:"list,omitempty"` // empty: the first list, "To Get"
+	N    int    `json:"n,omitempty"`    // how many
+	To   string `json:"to,omitempty"`   // new name
+}
+
+// Entry is an item on one of the lists.
+type Entry struct {
+	T int    `json:"t"`
+	L string `json:"l,omitempty"`
+	N int    `json:"n,omitempty"`
+}
+
+// Local is the list of somebody who has not connected the game yet.
+type Local struct {
+	List  map[int]Entry `json:"list,omitempty"`
+	Lists []string      `json:"lists,omitempty"`
 }
 
 type Config struct {
+	Local  Local  `json:"local"`
 	WowDir string `json:"wowDir"` // the flavor folder, e.g. ...\World of Warcraft\_forever_
 	Lang   string `json:"lang"`
 	Char   string `json:"char"`
@@ -93,6 +111,7 @@ func detectWow() string {
 	var c []string
 	if runtime.GOOS == "windows" {
 		c = append(c, registryWow()...)
+		c = append(c, launcherWow(filepath.Join(os.Getenv("ProgramData"), "Battle.net", "Agent", "product.db"))...)
 		for d := 'C'; d <= 'Z'; d++ {
 			r := string(d) + `:\`
 			if !isDir(r) {
@@ -112,6 +131,28 @@ func detectWow() string {
 		}
 	}
 	return ""
+}
+
+var productRe = regexp.MustCompile(`(?i)[a-z]:[/\\\\][^\x00-\x1f<>"|?*]*`)
+
+// launcherWow reads where the Battle.net app has installed its games. The file is binary, the folders in it are plain text.
+func launcherWow(file string) []string {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, m := range productRe.FindAll(b, 200) {
+		p := string(m)
+		for i := strings.Index(strings.ToLower(p), "warcraft"); i > 0; i = -1 { // cut what follows the name of the folder
+			if j := strings.IndexAny(p[i:], `/\`); j >= 0 {
+				out = append(out, filepath.FromSlash(p[:i+j]))
+			}
+			out = append(out, filepath.FromSlash(p[:i+len("warcraft")]))
+		}
+		out = append(out, filepath.FromSlash(p))
+	}
+	return out
 }
 
 func addonDir(wow string) string { return filepath.Join(wow, "Interface", "AddOns", "GearCompass") }
@@ -253,7 +294,7 @@ func readSaved(files []string) (*saved, error) {
 					c := &Char{Key: k, Name: str(t["name"]), Realm: str(t["realm"]), Faction: str(t["faction"]), Class: num(t["class"]),
 						Race: num(t["race"]), Level: num(t["level"]), Updated: num(t["updated"]), Skills: intMap(tab(t["skills"])),
 						Rep: intMap(tab(t["rep"])), Count: intMap(tab(t["count"])), Recipes: boolMap(tab(t["recipes"])),
-						Scanned: boolMap(tab(t["scanned"])), Done: idSet(str(t["quests"])), Log: idSet(str(t["log"])), List: map[int]int{}, file: f}
+						Scanned: boolMap(tab(t["scanned"])), Done: idSet(str(t["quests"])), Log: idSet(str(t["log"])), List: map[int]Entry{}, file: f}
 					c.Equip, c.Bag, c.Bank, c.Tree = intMap(tab(t["equip"])), intMap(tab(t["bag"])), intMap(tab(t["bank"])), num(t["tree"])
 					c.HasGear, c.Money = t["equip"] != nil, num(t["money"])
 					for i, p := range strings.SplitN(str(t["points"]), ",", 3) {
@@ -270,7 +311,14 @@ func readSaved(files []string) (*saved, error) {
 					c.HasQuests = c.Level > 0
 					c.Side = map[string]int{"Alliance": 1, "Horde": 2}[c.Faction]
 					for i, e := range tab(t["list"]) {
-						c.List[atoi(i)] = num(tab(e)["t"])
+						e := tab(e)
+						c.List[atoi(i)] = Entry{num(e["t"]), str(e["l"]), num(e["n"])}
+					}
+					lists := tab(t["lists"])
+					for i := 1; i <= len(lists); i++ {
+						if s := str(lists[strconv.Itoa(i)]); s != "" {
+							c.Lists = append(c.Lists, s)
+						}
 					}
 					if old := out.chars[k]; old == nil || old.Updated < c.Updated {
 						out.chars[k] = c
@@ -293,15 +341,62 @@ func applyPending(s *saved, ops []Op) (keep []Op) {
 			continue
 		}
 		keep = append(keep, o)
-		if o.Op == "add" {
-			if _, ok := c.List[o.Item]; !ok {
-				c.List[o.Item] = int(o.T)
-			}
-		} else {
-			delete(c.List, o.Item)
-		}
+		c.apply(o)
 	}
 	return keep
+}
+
+// apply does here what applyOps in Core.lua does in the game.
+func (c *Char) apply(o Op) {
+	at := slices.Index(c.Lists, o.List)
+	switch o.Op {
+	case "add":
+		e, on := c.List[o.Item]
+		if !on {
+			e.T = int(o.T)
+		}
+		if e.L, e.N = o.List, o.N; at < 0 {
+			e.L = ""
+		}
+		c.List[o.Item] = e
+	case "remove":
+		delete(c.List, o.Item)
+	case "newlist":
+		if at < 0 && o.List != "" {
+			c.Lists = append(c.Lists, o.List)
+		}
+	case "rename", "dellist": // the items of a deleted list go to the first one
+		if at < 0 {
+			return
+		}
+		if o.Op == "rename" {
+			c.Lists[at] = o.To
+		} else {
+			c.Lists = slices.Delete(c.Lists, at, at+1)
+		}
+		for id, e := range c.List {
+			if e.L == o.List {
+				e.L = o.To
+				c.List[id] = e
+			}
+		}
+	}
+}
+
+var listRe = regexp.MustCompile(`^[^\x00-\x1f|"\\]{1,30}$`)
+
+// listName checks a name for a new list.
+func (c *Char) listName(s string) (string, error) {
+	s = strings.Join(strings.Fields(s), " ")
+	if !listRe.MatchString(s) || strings.EqualFold(s, "To Get") {
+		return "", fmt.Errorf("listname")
+	}
+	for _, l := range c.Lists {
+		if strings.EqualFold(l, s) {
+			return "", fmt.Errorf("listname")
+		}
+	}
+	return s, nil
 }
 
 var classRe = regexp.MustCompile(`\s+`)
@@ -399,7 +494,7 @@ func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool) []byte {
 	b.WriteString("-- Written by the GearCompass app. Do not edit.\nGearCompass_AppData = {\n")
 	fmt.Fprintf(&b, "log = %t,\nops = {\n", !noLog)
 	for _, o := range ops {
-		fmt.Fprintf(&b, "{ id = %d, char = %s, item = %d, op = %s, t = %d },\n", o.ID, luaQuote(o.Char), o.Item, luaQuote(o.Op), o.T)
+		fmt.Fprintf(&b, "{ id = %d, char = %s, item = %d, op = %s, t = %d, l = %s, n = %d, to = %s },\n", o.ID, luaQuote(o.Char), o.Item, luaQuote(o.Op), o.T, luaQuote(o.List), o.N, luaQuote(o.To))
 	}
 	b.WriteString("},\ninfo = {\n")
 	track, spells := map[int]bool{}, map[int]bool{}
