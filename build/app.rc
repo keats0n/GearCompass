@@ -1,0 +1,15 @@
+1 ICON "build/icon.ico"
+1 24 "build/app.manifest"
+1 VERSIONINFO
+FILEVERSION 1,4,0,0
+PRODUCTVERSION 1,4,0,0
+BEGIN
+ BLOCK "StringFileInfo" BEGIN BLOCK "040904B0" BEGIN
+  VALUE "FileDescription", "GearCompass"
+  VALUE "ProductName", "GearCompass"
+  VALUE "FileVersion", "1.4.0"
+  VALUE "ProductVersion", "1.4.0"
+  VALUE "OriginalFilename", "GearCompass.exe"
+ END END
+ BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END
+END

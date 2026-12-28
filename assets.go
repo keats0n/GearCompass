@@ -1,0 +1,127 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Item pictures and tooltips come from Wowhead, one by one as they are looked at, and are kept on disk.
+// They are fetched here and not by Wowhead's own script, so that no foreign code runs in the window.
+var iconBase = "https://wow.zamimg.com/images/wow/icons/large/"
+var tipBase = "https://nether.wowhead.com/forever/tooltip/item/"
+
+var iconRe = regexp.MustCompile(`^[a-z0-9_ .'()-]+$`)
+var slots4 = make(chan bool, 4) // at most four downloads at a time
+
+func (d *DB) iconName(item int) string {
+	k := strconv.Itoa(item)
+	ic := 0
+	if i := d.g.Items[k]; i != nil {
+		ic = i.Ic
+	} else if i := d.g.Ritems[k]; i != nil {
+		ic = i.Ic
+	} else if i := d.g.Materials[k]; i != nil {
+		ic = i.Ic
+	}
+	return d.de.Icons[strconv.Itoa(ic)]
+}
+
+// cached returns the file, or fetches it; an old copy is better than none when the network is gone.
+func cached(path string, age time.Duration, url string, limit int64, good func([]byte) bool) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if err == nil {
+		if st, e := os.Stat(path); e == nil && time.Since(st.ModTime()) < age {
+			return b, nil
+		}
+	}
+	slots4 <- true
+	defer func() { <-slots4 }()
+	n, e := fetch(url, limit)
+	if e == nil && !good(n) {
+		e = fmt.Errorf("unexpected content")
+	}
+	if e != nil {
+		if err == nil {
+			return b, nil
+		}
+		return nil, e
+	}
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	writeFile(path, n)
+	return n, nil
+}
+
+func isJPEG(b []byte) bool { return len(b) > 100 && b[0] == 0xff && b[1] == 0xd8 }
+
+func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
+	id := atoi(r.PathValue("id"))
+	a.mu.Lock()
+	n := a.db.iconName(id)
+	a.mu.Unlock()
+	if n == "" || !iconRe.MatchString(n) || a.noNet() {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := cached(filepath.Join(a.dir, "icons", n+".jpg"), 1<<62, iconBase+n+".jpg", 1<<20, isJPEG)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "max-age=604800")
+	w.Write(b)
+}
+
+type tip struct {
+	Name    string `json:"name"`
+	Quality int    `json:"quality"`
+	Tooltip string `json:"tooltip"`
+}
+
+func (a *App) serveTip(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	id, lang, loc := atoi(q.Get("id")), "en", "0"
+	if q.Get("lang") == "de" {
+		lang, loc = "de", "3"
+	}
+	a.mu.Lock()
+	v := a.db.view(nil, id)
+	out := map[string]any{"name": v.Name, "q": v.Q, "il": v.IL, "rl": v.RL, "slot": v.Slot, "class": v.Class, "sub": v.Sub, "bind": v.Bind,
+		"armor": v.Armor, "dmg": v.Dmg, "stats": v.Stats, "fx": v.Fx, "set": v.Set}
+	if c := a.char(q.Get("char")); c != nil {
+		b, _ := a.db.specs(c, a.cfg.Specs[c.Key])
+		var gs []any
+		for _, x := range b {
+			if rt := a.db.rater(c, x); rt != nil && x != nil {
+				if g, ok := rt.gain(id); ok {
+					m := map[string]any{"spec": nm(x.N, x.De), "unit": rt.Unit, "v": g.V}
+					if g.Beaten != 0 {
+						m["beaten"] = a.db.itemName(g.Beaten)
+					}
+					gs = append(gs, m)
+				}
+			}
+		}
+		out["gain"], out["owned"] = gs, c.has(id)
+	}
+	a.mu.Unlock()
+	if id > 0 && !a.noNet() {
+		b, err := cached(filepath.Join(a.dir, "tips", lang, strconv.Itoa(id)+".json"), 7*24*time.Hour, tipBase+strconv.Itoa(id)+"?dataEnv=16&locale="+loc, 1<<20,
+			func(b []byte) bool { var t tip; return json.Unmarshal(b, &t) == nil && t.Tooltip != "" })
+		var t tip
+		if err == nil && json.Unmarshal(b, &t) == nil {
+			out["wowhead"] = t.Tooltip // cleaned in the window before it is shown
+		}
+	}
+	send(w, out)
+}
+
+// noNet: tests run without the network, unless they bring their own stand-in for Wowhead.
+func (a *App) noNet() bool { return a.offline && !strings.HasPrefix(tipBase, "http://127.0.0.1") }

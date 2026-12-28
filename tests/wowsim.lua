@@ -1,0 +1,102 @@
+-- Minimal stand-in for the Forever client: enough API to run the addon for real.
+local log = {}
+SIM_LOG = log
+local function noop() end
+local function widget(kind)
+  local w = { kind = kind, scripts = {}, shown = true, text = "" }
+  local m = {}
+  function m:SetScript(e, f) self.scripts[e] = f end
+  function m:RegisterEvent(e) SIM_EVENTS[e] = SIM_EVENTS[e] or {}; SIM_EVENTS[e][self] = true end
+  function m:UnregisterEvent(e) if SIM_EVENTS[e] then SIM_EVENTS[e][self] = nil end end
+  function m:Show() local was = self.shown; self.shown = true; if not was and self.scripts.OnShow then self.scripts.OnShow(self) end end
+  function m:Hide() self.shown = false end
+  function m:SetShown(s) if s then self:Show() else self:Hide() end end
+  function m:IsShown() return self.shown end
+  function m:SetText(t) assert(type(t) == "string" or type(t) == "number", "SetText needs text"); self.text = t; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
+  function m:GetText() return self.text end
+  function m:HasFocus() return false end
+  function m:GetWidth() return 140 end
+  function m:CreateTexture() return widget("Texture") end
+  function m:CreateFontString() return widget("FontString") end
+  function m:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
+  function m:AddMessage(t) log[#log + 1] = t end
+  function m:AddLine(t) assert(type(t) == "string"); log[#log + 1] = "TIP " .. t end
+  for _, n in ipairs({ "SetSize","SetPoint","SetAllPoints","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetScrollChild","SetWidth","SetHeight","SetVerticalScroll","SetFrameLevel","SetTexCoord","SetHighlightTexture","ClearAllPoints","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled" }) do m[n] = noop end
+  return setmetatable(w, { __index = function(_, k) local f = m[k]; if not f and k:match("^%u") then error("widget method missing: " .. k) end; return f end })
+end
+SIM_EVENTS, SIM_TIMERS, SIM_HOOKS = {}, {}, {}
+function CreateFrame(kind, name, parent, tpl) local w = widget(kind); if name then _G[name] = w end; return w end
+UIParent, Minimap, GameTooltip, DEFAULT_CHAT_FRAME = widget("Frame"), widget("Frame"), widget("Frame"), widget("Frame")
+UISpecialFrames, SlashCmdList, LEVEL = {}, {}, "Stufe"
+ITEM_QUALITY_COLORS = {}; for i = 0, 7 do ITEM_QUALITY_COLORS[i] = { hex = "|cff00000" .. i } end
+Enum = { TooltipDataType = { Item = 0 } }
+TooltipDataProcessor = { AddTooltipPostCall = function(_, f) SIM_TIP = f end }
+C_Timer = { After = function(t, f) SIM_TIMERS[#SIM_TIMERS + 1] = { t, f } end }
+function hooksecurefunc(n, f) SIM_HOOKS[n] = SIM_HOOKS[n] or {}; table.insert(SIM_HOOKS[n], f) end
+function HandleModifiedItemClick(l) for _, f in ipairs(SIM_HOOKS.HandleModifiedItemClick or {}) do f(l) end end
+function IsControlKeyDown() return SIM.mod end
+IsAltKeyDown = IsControlKeyDown
+function IsModifiedClick() return false end
+function InCombatLockdown() return false end
+function issecretvalue(v) return v == "SECRET" end
+function GetLocale() return "deDE" end
+function GetServerTime() SIM.now = SIM.now + 1; return SIM.now end
+function UnitName() return "Te\"stheld" end
+function GetRealmName() return "Everlook" end
+function UnitLevel() return SIM.level end
+function UnitFactionGroup() return "Horde", "Horde" end
+function UnitClassBase() return "SHAMAN", 7 end
+function UnitRace() return "Orc", "Orc", 2 end
+function GetMoney() return 123456 end
+function GetPVPLifetimeStats() return 10, 0 end
+function GetInstanceInfo() return SIM.zone, SIM.zone and "party" or "none", 1, "", 5, 0, false, SIM.map end
+function GetInventoryItemID(_, s) return SIM.equip[s] end
+function GetInventoryItemLink(_, s) local i = SIM.equip[s]; return i and "|Hitem:" .. i .. "::::::" .. (SIM.suffix[i] and "1200" or "") .. ":1:60|h[x]|h" end
+function LoggingCombat(v) if v == false or v and (SIM.t or 0) >= 10 then SIM.logging = v end; if v ~= nil then SIM.logcalls = (SIM.logcalls or 0) + 1 end return SIM.logging end
+C_ClassTalents = { GetActiveConfigID = function() return 7 end }
+C_Traits = { GetNodeInfo = function(_, n) return { ID = n, ranksPurchased = SIM.talents[n] or 0 } end }
+function IsPlayerSpell(s) return SIM.spells[s] or false end
+function GetProfessions() return 1, 2 end
+function GetProfessionInfo(i) return "x", 1, 1, 300, 0, 0, 165 end
+function GetCursorInfo() end function ClearCursor() end function GetCursorPosition() return 0, 0 end
+function ReloadUI() SIM.reloaded = true end
+C_QuestLog = { GetAllCompletedQuestIDs = function() return SIM.done end, IsQuestFlaggedCompleted = function(q) for _, d in ipairs(SIM.done) do if d == q then return true end end return false end, GetNumQuestLogEntries = function() return #SIM.log + 1 end,
+  GetInfo = function(i) if i == 1 then return { isHeader = true } end; return { questID = SIM.log[i - 1] } end }
+C_SkillInfo = { GetSkillLineInfoByID = function(id) local r = SIM.skills[id]; return r and { skillID = id, rank = r, maxRank = 300 } end }
+C_Reputation = { GetFactionDataByID = function(id) local r = SIM.rep[id]; return r and { factionID = id, currentStanding = r } end }
+C_SpellBook = { IsSpellKnown = function() return false end }
+C_Container = { GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end,
+  GetContainerItemID = function(_, s) return SIM.bag[s] and SIM.bag[s][1] end, GetContainerItemInfo = function(_, s) return { stackCount = SIM.bag[s][2], hyperlink = "|Hitem:" .. SIM.bag[s][1] .. ":::::::::::|h" } end }
+C_Item = { GetItemCount = function(id, bank)
+    local n = bank and SIM.bank[id] or 0
+    for _, b in pairs(SIM.bag) do if b[1] == id then n = n + b[2] end end
+    for _, e in pairs(SIM.equip) do if e == id then n = n + 1 end end
+    return n
+  end, GetItemStats = function(link) return SIM.suffix[tonumber(link:match("item:(%d+)"))] end, GetItemInfo = function() end, RequestLoadItemDataByID = noop, GetItemIconByID = function() return 1 end }
+C_TradeSkillUI = { IsTradeSkillLinked = function() return false end, IsNPCCrafting = function() return false end, GetBaseProfessionInfo = function() return { professionID = 165 } end,
+  GetAllRecipeIDs = function() return { 19084, 19107 } end, GetRecipeInfo = function(id) return { learned = id == 19107 } end }
+C_AddOns = { GetAddOnMetadata = function() return SIM.version end }
+math.atan2 = math.atan2 or math.atan
+
+function SIM_FIRE(e, ...) for w in pairs(SIM_EVENTS[e] or {}) do w.scripts.OnEvent(w, e, ...) end end
+function SIM_RUNTIMERS() local t = SIM_TIMERS; SIM_TIMERS = {}; table.sort(t, function(a, b) return a[1] < b[1] end); for _, f in ipairs(t) do SIM.t = f[1]; f[2]() end end
+
+-- same layout as the client writes
+local function q(s) return '"' .. s:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n") .. '"' end
+local function ser(v, out)
+  local t = type(v)
+  if t == "table" then
+    out[#out + 1] = "{\n"
+    local n = #v
+    for i = 1, n do ser(v[i], out); out[#out + 1] = ", -- [" .. i .. "]\n" end
+    for k, x in pairs(v) do
+      if not (type(k) == "number" and k >= 1 and k <= n and k % 1 == 0) then
+        out[#out + 1] = "[" .. (type(k) == "string" and q(k) or tostring(k)) .. "] = "; ser(x, out); out[#out + 1] = ",\n"
+      end
+    end
+    out[#out + 1] = "}"
+  elseif t == "string" then out[#out + 1] = q(v)
+  elseif t == "number" then out[#out + 1] = ("%.17g"):format(v)
+  else out[#out + 1] = tostring(v) end
+end
+function SIM_SAVE() local o = { "\nGearCompassDB = " }; ser(GearCompassDB, o); o[#o + 1] = "\n"; return table.concat(o) end

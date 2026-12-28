@@ -1,0 +1,143 @@
+import urllib.parse, sys, os, json, time, subprocess, shutil, urllib.request, urllib.error, tempfile
+from lupa import lua51
+HERE=os.path.dirname(os.path.abspath(__file__)); BIN=sys.argv[1]; SERVE='--serve' in sys.argv
+T='/tmp/gctest'; shutil.rmtree(T,ignore_errors=True)
+wow=f'{T}/World of Warcraft'; fl=f'{wow}/_forever_'; os.makedirs(f'{fl}/Interface/AddOns'); os.makedirs(f'{wow}/_retail_')
+svp=f'{fl}/WTF/Account/123#1/SavedVariables'; os.makedirs(svp); sv=f'{svp}/GearCompass.lua'
+ad=f'{fl}/Interface/AddOns/GearCompass'; PORT='47999'
+p=subprocess.Popen([BIN,'-no-window','-offline','-dir',f'{T}/cfg','-port',PORT])
+U=f'http://127.0.0.1:{PORT}/api/'
+def get(x): return json.load(urllib.request.urlopen(U+x))
+def post(x,b,hd={'X-GearCompass':'1'}): return json.load(urllib.request.urlopen(urllib.request.Request(U+x,json.dumps(b).encode(),{'Content-Type':'application/json',**hd})))
+def ok(c,m):
+    print(('ok   ' if c else 'FAIL ')+m)
+    if not c: p.kill(); sys.exit(1)
+for _ in range(60):
+    try: s=get('state'); break
+    except Exception: time.sleep(.1)
+ok(s['chars']==[] and s['count']>12000,'starts without a game')
+ok(post('settings',{'wowDir':f'{wow}/_retail_'}).get('error')=='wrongflavor','rejects another WoW version')
+ok(post('settings',{'wowDir':'/nope'}).get('error')=='nofolder','rejects a missing folder')
+ok(post('settings',{'wowDir':f'"{wow}"'}).get('ok'),'takes the WoW folder')
+ok(post('install',{}).get('ok') and sorted(os.listdir(ad))==['AppData.lua','Core.lua','Data.lua','GearCompass.toc','ItemIndex.lua','Talents.lua','UI.lua','Upgrades.lua'],'installs the addon')
+try: post('op',{'char':'x','items':[1],'op':'add'},{}); ok(False,'csrf')
+except urllib.error.HTTPError as e: ok(e.code==403,'refuses requests from other web pages')
+try: urllib.request.urlopen(urllib.request.Request(U+'state',headers={'Host':'evil.example'})); ok(False,'host')
+except urllib.error.HTTPError as e: ok(e.code==403,'refuses foreign host names')
+
+SIM='''SIM={version="'''+open(HERE+'/../version.txt').read().strip()+'''",now=%d,level=56,mod=false,equip={[1]=13404,[5]=8126,[7]=9291,[8]=12555,[16]=943,[11]=13098,[12]=9533,[15]=12552,[13]=11815},suffix={[8126]={ITEM_MOD_AGILITY_SHORT=20,ITEM_MOD_STAMINA_SHORT=19}},
+ talents={[104773]=1,[104757]=5},spells={},done={4903,4941,4974},log={6566},skills={[165]=285,[185]=300,[129]=300},rep={[529]=5200,[2819]=0,[270]=0},
+ bag={[1]={8170,22},[2]={14341,1},[3]={7146,1},[4]={12927,1},[5]={18380,1}},bank={[15417]=9,[12590]=1,[13098]=0,[2244]=1}}'''%int(time.time())
+def client(saved):
+    L=lua51.LuaRuntime(unpack_returned_tuples=True,encoding='utf-8')
+    L.execute(SIM); L.execute(open(f'{HERE}/wowsim.lua').read())
+    if saved: L.execute(saved)
+    ns=L.table()
+    ld=L.eval('function(src,name,ns) local f=assert(loadstring(src,name)); return f("GearCompass",ns) end')
+    toc=[l.strip() for l in open(f'{ad}/GearCompass.toc') if l.strip() and l[0]!='#']
+    for f in toc: ld(open(f'{ad}/{f}',encoding='utf-8').read(),'@'+f,ns)
+    L.execute('SIM_FIRE("ADDON_LOADED","GearCompass"); SIM_FIRE("PLAYER_LOGIN"); SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS()')
+    return L,ns
+def save(L):
+    x=L.eval('SIM_SAVE()'); open(sv,'w',encoding='utf-8').write(x); return x
+def wait(f):
+    for _ in range(50):
+        s=get('state')
+        if f(s): return s
+        time.sleep(.1)
+    return s
+L,ns=client(None)
+cmd=L.eval('function(m) SlashCmdList.GEARCOMPASS(m) end')
+cmd('')                                             # opens the window
+cmd('add Teufelssaurierstulpen'); cmd('add 12640')
+cmd('add |cffa335ee|Hitem:19325::::::::60:::::|h[Don Julio\'s Band]|h|r')
+cmd('add https://www.wowhead.com/forever/item=278948/destructive-bindings')
+L.execute('SIM.mod=true; HandleModifiedItemClick("|Hitem:13404::|h[x]|h"); SIM.mod=false')
+for i in ('252483','12927','278615','18204','18348','7717','14551','279839','16903','17076','275971','19024','16309','11815','13965','22315'): cmd('add '+i)
+ok(L.eval('(function() local n=0; for _ in pairs(GearCompassDB.chars["Te\\"stheld-Everlook"].list) do n=n+1 end; return n end)()')==21,'21 items added in the game (name, ID, link, Ctrl+Alt+click)')
+r=ns.search('schultern der treff',5); ok(r[1].id==12927,'German name search in the game')
+r=ns.search('truestrike',5); ok(r[1].id==12927,'English name search in the game')
+r=ns.search('ÜBER',5); ok(True,'umlaut search runs')
+L.execute('GearCompassSearch:SetText("löwenherz"); GearCompassSearch:SetText("")')
+L.execute('SIM_FIRE("TRADE_SKILL_LIST_UPDATE")')
+cmd('sync'); ok(L.eval('SIM.reloaded'),'sync reloads the interface')
+x=save(L); s=wait(lambda s:s['chars'])
+ok(len(s['items'])==21 and s['chars'][0]['name']=='Te"stheld' and s['chars'][0]['level']==56,'app reads list and character')
+I={i['id']:i for i in s['items']}
+ok(I[13404]['state']=='owned','worn item counts as owned')
+g=I[15063]; w=next(w for w in g['ways'] if w['t']=='craft')
+m={x['id']:(x['have'],x['need']) for x in w['mats']}
+ok(m[8170]==(22,30) and m[15417]==(9,8) and w['learned']=='no','materials from bags and bank, recipe not known')
+ok(any(v['t']=='vendor' for v in w['pats'][0]['ways']),'pattern has a vendor')
+lh=I[12640]['ways'][0]; print('     Lionheart best:',lh['t'],lh.get('order'))
+q=I[18348]; print('     QuelSerrar',q['state'],q['ways'][0].get('block'))
+rep=[r for w in I[275971]['ways'] for r in w['reqs'] if r['k']=='rep']; ok(rep and rep[0]['s']=='miss' and rep[0]['repq'],'reputation gap with quests')
+key='Te"stheld-Everlook'
+ok(post('op',{'char':key,'items':[7717],'op':'remove'}).get('ok') and post('op',{'char':key,'items':[13952,12780],'op':'add'}).get('ok'),'edit list in the app')
+s=get('state'); ok(s['pending']==3 and len(s['items'])==22,'app shows changes right away')
+L2,ns2=client(x)
+have=lambda i:L2.eval(f'GearCompassDB.chars["Te\\"stheld-Everlook"].list[{i}]~=nil')
+ok(not have(7717) and have(13952) and have(12780),'the game takes over changes from the app')
+L2.execute('SlashCmdList.GEARCOMPASS("")')
+L2.execute('SIM.zone="BWL"; SIM.map=3052; SIM_FIRE("ZONE_CHANGED_NEW_AREA"); SIM_RUNTIMERS(); SIM_TIP(GameTooltip,{id=278948}); SIM_TIP(GameTooltip,{id="SECRET"})')
+print('     '+'\n     '.join(list(L2.eval('SIM_LOG').values())[-6:]))
+save(L2); s=wait(lambda s:s['pending']==0); ok(s['pending']==0 and len(s['items'])==22,'pending changes are cleared, nothing is lost')
+L3,_=client(open(sv).read()); ok(L3.eval('GearCompassDB.lastOp')>1e12 and len(get('state')['items'])==22,'changes are not applied twice')
+open(sv,'w').write(x[:300]); time.sleep(1.6); s=get('state'); ok(len(s['items'])==22 and s['svErr'],'a half-written file does not lose the list')
+save(L2); time.sleep(1.3)
+for l in open(f'{ad}/AppData.lua',encoding='utf-8'):
+    if 'de =' in l: print('    ',l.strip()[:230])
+
+# ---- upgrades: the addon and the app work them out separately and must agree
+key_q=urllib.parse.quote(key)
+save(L2); time.sleep(1.4)
+ch=get('character?char='+key_q); ok(not get('state')['restart'],'restart hint goes away once the new addon has reported');ok(ch['gear'] and ch['specs'][0]['id']=='enhancement','app has gear and a specialization')
+print('     better owned:',[(x['slot'],x['better']['name']['en'],x['better']['bank'],x['better']['v']) for x in ch['slots'][0] if x.get('better')])
+ok(post('settings',{'char':key,'specs':['','restoration']}).get('ok'),'second specialization')
+time.sleep(.3); L4,ns4=client(open(sv).read())
+names=[i['key'] for i in get('instances?char='+key_q)['list']]; ok(len(names)==38,'38 instances')
+num=0; bad=[]
+for sp in (0,1):
+    ns4.specIndex=sp+1; ns4.changed()
+    for i in get('instances?char='+key_q)['list']:
+        v=get(f"instance?key={urllib.parse.quote(i['key'])}&spec={sp}&char={key_q}")
+        go={}
+        for it in [x for b in v['bosses'] for x in b['items']]+[x for q in v['quests'] for x in q['items']]:
+            g=it.get('gain'); go[it['id']]=(g['v'],g.get('over',0),g.get('beaten',0)) if g else None
+        inst=[x for x in ns4.instances().values() if x.en==i['key']]
+        rows,total,top=ns4.lootRows(L4.table(*inst))
+        lua={r.id:((r.gain,r.over or 0,r.beaten or 0) if r.gain else None) for r in rows.values() if not r.head}
+        num+=len(go)
+        if go!=lua or total!=v['total'] or i['ups'][sp]!=v['total']: bad.append((sp,i['key'],total,v['total'],i['ups'][sp],[(k,go.get(k),lua.get(k)) for k in set(go)|set(lua) if go.get(k)!=lua.get(k)][:4]))
+print('     compared',num,'items'); 
+for b in bad[:6]: print('     DIFF',b)
+ok(not bad and num>150,'app and addon agree on every item')
+L4.execute('SIM.zone="x"; SIM.map=329; SIM.level=60; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS(); SIM_RUNTIMERS()')
+ok(L4.eval('SIM.logging')==True and L4.eval('SIM.logcalls')<=6,'combat log is started again until the game accepts it')
+L4.execute('SlashCmdList.GEARCOMPASS("")'); L4.execute('SIM.zone=nil; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS(); SIM_RUNTIMERS()')
+ok(L4.eval('SIM.logging')==False,'combat log stops on leaving')
+# ---- the app follows the combat log
+os.makedirs(fl+'/Logs',exist_ok=True); lg=fl+'/Logs/WoWCombatLog-122826_050000.txt'
+open(lg,'w').write('12/28/2026 05:00:00.000  COMBAT_LOG_VERSION,22\n'); time.sleep(2.5); ok(get('state')['here']=='','no place yet')
+open(lg,'a').write('12/28/2026 05:01:00.000  SPELL_DAMAGE,Player-1-2,"x",0x511,0x0,Creature-0-4442-329-12345-11032-00001,"Malor",0x10a48\n'); 
+for _ in range(20):
+    time.sleep(.3)
+    if get('state')['here']: break
+ok(get('state')['here']=='Stratholme (Main Gate)','app recognises the wing from the creatures: '+get('state')['here'])
+open(lg,'a').write('12/28/2026 05:02:00.000  ZONE_CHANGE,1,"Kalimdor",0\n'); time.sleep(2.5); ok(get('state')['here']=='','app notices leaving')
+if SERVE: open(lg,'a').write('12/28/2026 05:03:00.000  ZONE_CHANGE,229,"Blackrock Spire",1\n'); time.sleep(2.5)
+
+qk=get('quick?char='+key_q); print('     quick:',len(qk['items']),[(x['name']['de'],x['t'],x['src']['de'],x['left'],x['effort'],x['gain']['v']) for x in qk['items'][:4]])
+ok(len(qk['items'])>20 and all(x['left']<=4 and x.get('price',0)<=qk['money'] and 'beaten' not in x for x in qk['items']),'quick upgrades keep to the rules')
+ok({x['t'] for x in qk['items']}<={'quest','vendor','craft'},'no dungeon bosses and no auction house among them')
+for ph in (0,1):
+    n=0
+    for c in get('bis?char='+key_q)['all']:
+        for b in c['builds']:
+            z=get(f"bis?class={c['class']}&build={b['id']}&phase={ph}&char={key_q}"); n+=1
+            if z['sources']<2 or len(z['slots'])<13 or any(i['best']>z['sources'] or i['named']>z['sources'] for s in z['slots'] for i in s['items']): ok(False,f"bis {c['class']} {b['id']} {ph}: {z['sources']} {len(z['slots'])}")
+    print('ok   best in slot for',n,'specializations in phase',ph)
+z=get('bis?phase=0&char='+key_q); print('     bis:',[(s['slot'],s['items'][0]['name']['de'],s['items'][0]['best'],s['items'][0]['state']) for s in z['slots'][:6]])
+print('ALL OK')
+if SERVE: p.wait()
+else: p.kill()

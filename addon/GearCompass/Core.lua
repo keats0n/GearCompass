@@ -1,0 +1,445 @@
+local ADDON, ns = ...
+
+-- ------------------------------------------------------------------ language
+local T = {
+  enUS = {
+    title = "GearCompass", search = "Item name, ID, Wowhead link or shift-click an item",
+    empty = "Your list is empty. Type an item name above, or Ctrl+Alt+click an item anywhere in the game.",
+    sync = "Sync with app", syncTip = "Reloads the interface. WoW only writes addon data to disk on a reload or logout, so this is what sends your list to the PC app and fetches changes from it.",
+    added = "%s is on your list.", exists = "%s is already on your list.", removed = "%s removed from your list.",
+    wanted = "On your GearCompass list", noresult = "No item found.", add = "Add", have = "owned",
+    openprof = "Open your profession windows once so the app knows your recipes.",
+    here = "Goals in this place: %d", noapp = "The PC app has not sent details yet. Click “%s”.",
+    remove = "Click: remove from list", combat = "Not possible in combat.",
+    help = "/gc – open list   /gc add <item>   /gc sync   /gc lang de|en",
+    minimap = "Click: open or close GearCompass",
+    goals = "Goals", dungeon = "Dungeon", upgrades = "%d upgrades in %s", showall = "Click to see all of them",
+    noups = "No upgrade for you here.", needsync = "Sync with the app once, then your upgrades show up here.",
+    stale = "You reached level 60. Sync once so the rating fits.", choose = "Pick a dungeon or raid", back = "All dungeons",
+    replaces = "replaces %s", empty_slot = "slot is still empty", inbags = "%s in your bags or bank is better", quest = "Quest: %s",
+    trash = "Trash", shared = "Several bosses", effect = "special effect not counted", levels = "Level %d–%d",
+    ap = "attack power", sp = "spell power", heal = "healing", pt = "points", spec = "Rated for %s", unknownItem = "Item %d", pending = "Unsent changes. Click “%s”.",
+  },
+  deDE = {
+    title = "GearCompass", search = "Itemname, ID, Wowhead-Link oder Item per Umschalt-Klick",
+    empty = "Deine Liste ist leer. Tippe oben einen Itemnamen ein oder klicke irgendwo im Spiel mit Strg+Alt auf ein Item.",
+    sync = "Mit App abgleichen", syncTip = "Lädt das Interface neu. WoW schreibt Addon-Daten nur beim Neuladen oder Ausloggen auf die Festplatte. So gelangt deine Liste in die PC-App, und Änderungen aus der App kommen ins Spiel.",
+    added = "%s steht jetzt auf deiner Liste.", exists = "%s steht schon auf deiner Liste.", removed = "%s wurde von der Liste entfernt.",
+    wanted = "Auf deiner GearCompass-Liste", noresult = "Kein Item gefunden.", add = "Hinzufügen", have = "hast du",
+    openprof = "Öffne einmal deine Berufsfenster, damit die App deine Rezepte kennt.",
+    here = "Ziele an diesem Ort: %d", noapp = "Die PC-App hat noch keine Details geschickt. Klicke auf „%s“.",
+    remove = "Klick: von der Liste entfernen", combat = "Im Kampf nicht möglich.",
+    help = "/gc – Liste öffnen   /gc add <Item>   /gc sync   /gc lang de|en",
+    minimap = "Klick: GearCompass öffnen oder schließen",
+    goals = "Ziele", dungeon = "Dungeon", upgrades = "%d Upgrades in %s", showall = "Klick: alle anzeigen",
+    noups = "Hier gibt es kein Upgrade für dich.", needsync = "Gleiche einmal mit der App ab, dann erscheinen hier deine Upgrades.",
+    stale = "Du hast Stufe 60 erreicht. Gleiche einmal ab, damit die Bewertung passt.", choose = "Wähle einen Dungeon oder Raid", back = "Alle Dungeons",
+    replaces = "ersetzt %s", empty_slot = "Slot ist noch leer", inbags = "%s in Tasche oder Bank ist besser", quest = "Quest: %s",
+    trash = "Trash", shared = "Mehrere Bosse", effect = "Spezialeffekt nicht eingerechnet", levels = "Stufe %d–%d",
+    ap = "Angriffskraft", sp = "Zaubermacht", heal = "Heilung", pt = "Punkte", spec = "Bewertet für %s", unknownItem = "Item %d", pending = "Deine Änderungen sind noch nicht in der App. Klicke auf „%s“.",
+  },
+}
+function ns.lang()
+  local l = GearCompassDB and GearCompassDB.lang
+  if l == "de" or l == "en" then return l end
+  return GetLocale() == "deDE" and "de" or "en"
+end
+ns.L = setmetatable({}, { __index = function(_, k)
+  local t = ns.lang() == "de" and T.deDE or T.enUS
+  return t[k] or T.enUS[k] or k
+end })
+local L = ns.L
+
+function ns.print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffe0b452GearCompass|r " .. msg) end
+
+-- Forever can hand out "secret" values in instances; never compute with those.
+local secret
+function secret(v) return issecretvalue and issecretvalue(v) or false end
+local try
+function try(f, ...)
+  if type(f) ~= "function" then return nil end
+  local ok, a, b, c, d = pcall(f, ...)
+  if ok then return a, b, c, d end
+end
+
+ns.secret, ns.try = secret, try
+
+-- ------------------------------------------------------------------ item index
+local byID = {}
+local order = {}
+local function buildIndex()
+  for id, q, slot, rl, sp, en, de in ns.index:gmatch("(%d+):(%d+):(%d+):(%d+):(%d+):([^|\n]*)|([^\n]*)") do
+    id = tonumber(id)
+    local e = { id = id, q = tonumber(q), slot = tonumber(slot), rl = tonumber(rl), sp = tonumber(sp),
+                en = en, de = de ~= "" and de or en }
+    e.key = (e.en .. "\n" .. e.de):lower()
+    byID[id] = e
+    order[#order + 1] = e
+  end
+  ns.index = nil
+end
+
+-- string.lower leaves umlauts alone, so fold them on both sides of the search
+local FOLD = { ["Ä"] = "ä", ["Ö"] = "ö", ["Ü"] = "ü" }
+local function fold(s) return (s:gsub("\195[\132\150\156]", FOLD):lower()) end
+
+function ns.search(text, limit)
+  local want = fold(text)
+  local out, late = {}, {}
+  if #want < 2 then return out end
+  for _, e in ipairs(order) do
+    if not e.folded then e.folded = fold(e.key) end
+    local at = e.folded:find(want, 1, true)
+    if at then
+      if at == 1 or e.folded:sub(at - 1, at - 1) == "\n" then out[#out + 1] = e else late[#late + 1] = e end
+      if #out >= limit then break end
+    end
+  end
+  for _, e in ipairs(late) do
+    if #out >= limit then break end
+    out[#out + 1] = e
+  end
+  return out
+end
+
+function ns.item(id)
+  local e = byID[id]
+  if e then return ns.lang() == "de" and e.de or e.en, e.q, e.rl end
+  local name, _, q, _, rl = try(C_Item.GetItemInfo, id)
+  if not name then try(C_Item.RequestLoadItemDataByID, id) end
+  return name or L.unknownItem:format(id), q or 1, rl or 0
+end
+function ns.entry(id) return byID[id] end
+
+function ns.color(q)
+  local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q or 1]
+  return c and c.hex or "|cffffffff"
+end
+
+-- accepts an item link, a Wowhead link, "item=123", or a plain number
+function ns.parseItem(text)
+  local id = text:match("item[:=](%d+)") or text:match("^%s*(%d+)%s*$")
+  return id and tonumber(id) or nil
+end
+
+-- ------------------------------------------------------------------ list
+function ns.char() return ns.me end
+function ns.list() return ns.me and ns.me.list or {} end
+
+function ns.has(id) return ns.me and ns.me.list[id] ~= nil end
+
+function ns.add(id, quiet)
+  if not ns.me then return end
+  local name, q = ns.item(id)
+  local text = ns.color(q) .. name .. "|r"
+  if ns.me.list[id] then
+    if not quiet then ns.print(L.exists:format(text)) end
+    return
+  end
+  ns.me.list[id] = { t = GetServerTime() }
+  ns.dirty = true
+  if not quiet then ns.print(L.added:format(text)) end
+  if ns.refresh then ns.refresh() end
+end
+
+function ns.remove(id, quiet)
+  if not ns.me or not ns.me.list[id] then return end
+  ns.me.list[id] = nil
+  ns.dirty = true
+  local name, q = ns.item(id)
+  if not quiet then ns.print(L.removed:format(ns.color(q) .. name .. "|r")) end
+  if ns.refresh then ns.refresh() end
+end
+
+-- ------------------------------------------------------------------ what the app needs to know about the character
+-- keys and entry items, so "do I have the key" works before the app ever ran
+local KEYS = { 16309, 12344, 7146, 13704, 18249, 12382, 11000, 6893, 277136, 11140 }
+local PROFS = { 171, 164, 333, 202, 165, 197, 185, 129, 356, 186, 182, 393 }
+
+local function knows(spell)
+  if try(IsPlayerSpell, spell) == true then return true end
+  if C_SpellBook and try(C_SpellBook.IsSpellKnown, spell) == true then return true end
+  return false
+end
+
+-- stats a random suffix ("of the Bear") adds; the item data does not know them
+local SUFFIX = { ITEM_MOD_STRENGTH_SHORT = "str", ITEM_MOD_AGILITY_SHORT = "agi", ITEM_MOD_STAMINA_SHORT = "sta", ITEM_MOD_INTELLECT_SHORT = "int",
+  ITEM_MOD_SPIRIT_SHORT = "spi", ITEM_MOD_ATTACK_POWER_SHORT = "ap", ITEM_MOD_SPELL_POWER_SHORT = "sp", ITEM_MOD_SPELL_HEALING_DONE_SHORT = "heal" }
+local function suffix(link, extra)
+  local id, rest = tostring(link or ""):match("item:(%d+):([%d:%-]*)")
+  if not id then return end
+  local field, i = nil, 0
+  for v in (rest .. ":"):gmatch("([^:]*):") do i = i + 1; if i == 6 then field = tonumber(v) break end end
+  if not field or field == 0 then return end
+  local out
+  for k, v in pairs(try(C_Item.GetItemStats, link) or {}) do
+    if SUFFIX[k] and not secret(v) then out = out or {}; out[SUFFIX[k]] = v end
+  end
+  if out then extra[tonumber(id)] = out end
+end
+
+local lastBank = 0
+local function scanBags(me, deepBank)
+  local n, bags, equip, extra = {}, {}, {}, {}
+  local function bag(b)
+    for s = 1, (try(C_Container.GetContainerNumSlots, b) or 0) do
+      local id = try(C_Container.GetContainerItemID, b, s)
+      if id then
+        local info = try(C_Container.GetContainerItemInfo, b, s)
+        local c = info and info.stackCount or 1
+        n[id] = (n[id] or 0) + c
+        if byID[id] then bags[id] = (bags[id] or 0) + c; suffix(info and info.hyperlink, extra) end
+      end
+    end
+  end
+  for b = 0, 5 do bag(b) end
+  for slot = 1, 19 do
+    local id = try(GetInventoryItemID, "player", slot)
+    if id then n[id] = (n[id] or 0) + 1; equip[slot] = id; suffix(try(GetInventoryItemLink, "player", slot), extra) end
+  end
+  me.equip, me.bag, me.extra = equip, bags, extra
+  -- GetItemCount also sees the bank, once the client has loaded it
+  local function deep(id)
+    local c = try(C_Item.GetItemCount, id, true)
+    if c and not secret(c) and c > (n[id] or 0) then n[id] = c end
+  end
+  for _, id in ipairs(KEYS) do deep(id) end
+  for _, id in ipairs(ns.craftItems) do deep(id) end
+  for _, id in ipairs(ns.app.track or {}) do deep(id) end
+  for id in pairs(me.list) do deep(id) end
+  me.count = n
+  -- what lies in the bank: all minus what is carried. Asking for every item takes a moment, so not each time.
+  if deepBank or not me.bank then
+    local bank = {}
+    for _, e in ipairs(order) do
+      local all = e.slot > 0 and try(C_Item.GetItemCount, e.id, true)
+      if all and not secret(all) and all > 0 then
+        local carried = try(C_Item.GetItemCount, e.id) or 0
+        if all > carried then bank[e.id] = all - carried end
+      end
+    end
+    -- an unopened bank reads as empty; do not forget what was seen before
+    if next(bank) or ns.bankSeen then me.bank = bank end
+  end
+end
+
+-- talent points per tree; the tree with the most points is the specialization
+local function scanTalents(me)
+  local trees = ns.talents and ns.talents[me.class]
+  local cfg = C_ClassTalents and try(C_ClassTalents.GetActiveConfigID)
+  if not trees or not cfg or secret(cfg) then return end
+  local p, best, read = { 0, 0, 0 }, 0, false
+  for t, nodes in ipairs(trees) do
+    for _, node in ipairs(nodes) do
+      local i = try(C_Traits.GetNodeInfo, cfg, node)
+      local r = i and i.ID ~= 0 and i.ranksPurchased
+      if type(r) == "number" and not secret(r) then read = true; p[t] = p[t] + r end
+    end
+  end
+  if not read then return end
+  for t = 1, 3 do if p[t] > (p[best] or 0) then best = t end end
+  me.tree, me.points = best, table.concat(p, ",")
+end
+
+function ns.snapshot(deepBank)
+  local me = ns.me
+  if not me then return end
+  me.level = UnitLevel("player")
+  me.faction = UnitFactionGroup("player")
+  local _, classID = UnitClassBase("player")
+  me.class = classID
+  local _, _, raceID = UnitRace("player")
+  me.race = raceID
+  me.money = GetMoney()
+  me.updated = GetServerTime()
+  me.locale = GetLocale()
+
+  local done = try(C_QuestLog.GetAllCompletedQuestIDs)
+  if type(done) == "table" and #done > 0 then me.quests = table.concat(done, ",") end
+  local log = {}
+  for i = 1, (try(C_QuestLog.GetNumQuestLogEntries) or 0) do
+    local q = try(C_QuestLog.GetInfo, i)
+    if q and not q.isHeader and q.questID then log[#log + 1] = q.questID end
+  end
+  me.log = table.concat(log, ",")
+
+  local skills, any = {}, false
+  for _, id in ipairs(PROFS) do
+    local s = C_SkillInfo and try(C_SkillInfo.GetSkillLineInfoByID, id)
+    if s and (s.maxRank or 0) > 0 then skills[id] = s.rank; any = true end
+  end
+  if not any and GetProfessions then
+    for _, idx in pairs({ GetProfessions() }) do
+      local ok, _, _, rank, _, _, _, line = pcall(GetProfessionInfo, idx)
+      if ok and line then skills[line] = rank end
+    end
+  end
+  me.skills = skills
+
+  local rep = {}
+  for _, id in ipairs(ns.factionIDs) do
+    local f = try(C_Reputation.GetFactionDataByID, id)
+    if f and f.currentStanding and not secret(f.currentStanding) then rep[id] = f.currentStanding end
+  end
+  me.rep = rep
+
+  me.recipes = me.recipes or {}
+  for id in pairs(me.list) do
+    local e = byID[id]
+    if e and e.sp > 0 and knows(e.sp) then me.recipes[e.sp] = true end
+  end
+  for _, sp in ipairs(ns.app.spells or {}) do if knows(sp) then me.recipes[sp] = true end end
+
+  local _, rank = try(GetPVPLifetimeStats)
+  me.pvp = type(rank) == "number" and rank or 0
+  scanTalents(me)
+  scanBags(me, deepBank)
+  if ns.changed then ns.changed() end
+end
+
+-- a profession window shows every recipe; remember the learned ones
+local function scanRecipes()
+  if not ns.me or not C_TradeSkillUI then return end
+  if try(C_TradeSkillUI.IsTradeSkillLinked) or try(C_TradeSkillUI.IsNPCCrafting) then return end
+  local base = try(C_TradeSkillUI.GetBaseProfessionInfo)
+  local ids = try(C_TradeSkillUI.GetAllRecipeIDs)
+  if not base or type(ids) ~= "table" or #ids == 0 then return end
+  ns.me.recipes = ns.me.recipes or {}
+  for _, id in ipairs(ids) do
+    local r = try(C_TradeSkillUI.GetRecipeInfo, id)
+    if r and r.learned then ns.me.recipes[id] = true end
+  end
+  ns.me.scanned = ns.me.scanned or {}
+  if base.professionID then ns.me.scanned[base.professionID] = GetServerTime() end
+end
+
+function ns.sync()
+  if InCombatLockdown() then ns.print(L.combat) return end
+  ns.snapshot(true)
+  ReloadUI()
+end
+
+-- ------------------------------------------------------------------ changes made in the app
+local function applyOps()
+  local last = GearCompassDB.lastOp or 0
+  for _, op in ipairs(ns.app.ops or {}) do
+    if op.id > last then
+      local c = GearCompassDB.chars[op.char]
+      if c then
+        if op.op == "add" then c.list[op.item] = c.list[op.item] or { t = op.t } else c.list[op.item] = nil end
+      end
+      GearCompassDB.lastOp = op.id
+    end
+  end
+end
+
+-- ------------------------------------------------------------------ hints in the game
+local lastMap
+local function announce()
+  local _, kind, _, _, _, _, _, map = GetInstanceInfo()
+  if secret(map) then return end
+  if kind == "none" then
+    if lastMap and ns.left then ns.left() end
+    lastMap = nil
+    return
+  end
+  if map == lastMap then return end
+  lastMap = map
+  local out = {}
+  for id in pairs(ns.list()) do
+    local i = ns.app.info and ns.app.info[id]
+    if i and not i.own and i.m then
+      for _, m in ipairs(i.m) do
+        if m == map then
+          local name, q = ns.item(id)
+          out[#out + 1] = "  " .. ns.color(q) .. name .. "|r – " .. (i[ns.lang()] or "")
+          break
+        end
+      end
+    end
+  end
+  if ns.entered then ns.entered(map) end
+  if #out > 0 then
+    ns.print(L.here:format(#out))
+    for _, line in ipairs(out) do DEFAULT_CHAT_FRAME:AddMessage(line) end
+  end
+end
+
+local function hookTooltip()
+  if not (TooltipDataProcessor and Enum and Enum.TooltipDataType) then return end
+  TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, data)
+    local id = data and data.id
+    if not id or secret(id) or not ns.has(id) then return end
+    tip:AddLine(L.wanted, 0.88, 0.71, 0.32)
+    local i = ns.app.info and ns.app.info[id]
+    if i and i[ns.lang()] then tip:AddLine(i[ns.lang()], 0.8, 0.85, 0.88, true) end
+  end)
+end
+
+-- ------------------------------------------------------------------ events
+local pending = false
+local function later()
+  if pending then return end
+  pending = true
+  C_Timer.After(3, function() pending = false; if not InCombatLockdown() then ns.snapshot() end end)
+end
+
+local f = CreateFrame("Frame")
+local on = {}
+function on.ADDON_LOADED(name)
+  if name ~= ADDON then return end
+  f:UnregisterEvent("ADDON_LOADED")
+  GearCompassDB = GearCompassDB or {}
+  GearCompassDB.v = 1
+  GearCompassDB.addon = C_AddOns and try(C_AddOns.GetAddOnMetadata, ADDON, "Version") or nil
+  GearCompassDB.chars = GearCompassDB.chars or {}
+  ns.app = GearCompass_AppData or {}
+  buildIndex()
+  applyOps()
+  hookTooltip()
+end
+function on.PLAYER_LOGIN()
+  local name, realm = UnitName("player"), GetRealmName()
+  local key = name .. "-" .. realm
+  local me = GearCompassDB.chars[key] or {}
+  GearCompassDB.chars[key] = me
+  me.name, me.realm, me.list = name, realm, me.list or {}
+  ns.me = me
+  if ns.setupUI then ns.setupUI() end
+  later()
+end
+function on.PLAYER_ENTERING_WORLD() later(); C_Timer.After(2, announce) end
+on.ZONE_CHANGED_NEW_AREA = function() C_Timer.After(2, announce) end
+on.TRADE_SKILL_LIST_UPDATE = scanRecipes
+function on.BANKFRAME_OPENED()
+  ns.bankSeen = true
+  C_Timer.After(1, function() if not InCombatLockdown() then ns.snapshot(true) end end)
+end
+for _, e in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "UPDATE_FACTION",
+                     "SKILL_LINES_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED" }) do on[e] = later end
+f:SetScript("OnEvent", function(_, e, ...) on[e](...) end)
+for e in pairs(on) do pcall(f.RegisterEvent, f, e) end
+
+-- Ctrl+Alt+click on any item (bags, loot, chat, dungeon journal, other addons)
+if HandleModifiedItemClick then
+  hooksecurefunc("HandleModifiedItemClick", function(link)
+    if not link or secret(link) or not (IsControlKeyDown() and IsAltKeyDown()) then return end
+    local id = ns.parseItem(link)
+    if id then ns.add(id) end
+  end)
+end
+
+SLASH_GEARCOMPASS1, SLASH_GEARCOMPASS2 = "/gc", "/gearcompass"
+SlashCmdList.GEARCOMPASS = function(msg)
+  local cmd, rest = msg:match("^(%S*)%s*(.-)$")
+  cmd = cmd:lower()
+  if cmd == "" then ns.toggle()
+  elseif cmd == "sync" then ns.sync()
+  elseif cmd == "lang" and (rest == "de" or rest == "en") then GearCompassDB.lang = rest; ns.refresh()
+  elseif cmd == "add" and rest ~= "" then
+    local id = ns.parseItem(rest)
+    if not id then local r = ns.search(rest, 1)[1]; id = r and r.id end
+    if id then ns.add(id) else ns.print(L.noresult) end
+  else ns.print(L.help) end
+end
+function GearCompass_OnCompartmentClick() ns.toggle() end

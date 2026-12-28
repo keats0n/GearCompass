@@ -1,0 +1,742 @@
+// GearCompass: companion app for World of Warcraft: Forever.
+// Copyright (C) 2026. Licensed under the GNU GPL v3, see LICENSE.
+package main
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web
+var web embed.FS
+
+//go:embed version.txt
+var versionFile string
+var version = strings.TrimSpace(versionFile)
+
+type App struct {
+	mu       sync.Mutex
+	dir      string
+	db       *DB
+	cfg      Config
+	sv       *saved
+	svErr    string
+	stamp    string
+	clients  map[chan string]bool
+	lastSeen time.Time
+	written  string
+	loading  bool
+	dataErr  string
+	port     string
+	here     string // instance the combat log last showed
+	update   *Release
+	updating bool
+	updErr   string
+	offline  bool // no downloads at all, for tests
+	restart  bool // the game must be restarted to see new addon files
+	lastData []byte
+	names    *names
+}
+
+func (a *App) save() {
+	b, _ := json.MarshalIndent(a.cfg, "", " ")
+	writeFile(filepath.Join(a.dir, "config.json"), b)
+}
+
+// reload reads the addon's data again and hands pending changes to the addon. Call with the lock held.
+func (a *App) reload() {
+	files := savedFiles(a.cfg.WowDir)
+	if a.cfg.WowDir == "" {
+		files = nil
+	}
+	a.stamp = stamp(files)
+	sv, err := readSaved(files)
+	a.svErr = ""
+	if err != nil {
+		a.svErr = err.Error()
+		if a.sv != nil && len(sv.chars) == 0 {
+			return // the game may be writing right now; the next look gets it
+		}
+	}
+	a.sv = sv
+	if sv.addon == version {
+		a.restart = false
+	}
+	if err == nil && len(sv.chars) > 0 {
+		keep := applyPending(sv, a.cfg.Ops)
+		if len(keep) != len(a.cfg.Ops) {
+			a.cfg.Ops = keep
+			a.save()
+		}
+	} else {
+		applyPending(sv, a.cfg.Ops)
+	}
+	a.writeAppData()
+}
+
+func (a *App) writeAppData() {
+	if !addonInstalled(a.cfg.WowDir) || len(a.sv.chars) == 0 {
+		return
+	}
+	dir := addonDir(a.cfg.WowDir)
+	if data := a.db.dataLua(a.sv.chars, func(c *Char) [2]*gBuild { s, _ := a.db.specs(c, a.cfg.Specs[c.Key]); return s }); !bytes.Equal(data, a.lastData) {
+		if writeIfNew(filepath.Join(dir, "Data.lua"), data) == nil {
+			a.lastData = data
+		}
+	}
+	b := a.db.appData(a.sv.chars, a.cfg.Ops, a.cfg.NoLog)
+	if string(b) == a.written {
+		return
+	}
+	if writeFile(filepath.Join(dir, "AppData.lua"), b) == nil {
+		a.written = string(b)
+	}
+}
+
+func (a *App) notify(msg string) {
+	for c := range a.clients {
+		select {
+		case c <- msg:
+		default:
+		}
+	}
+}
+
+func (a *App) watch() {
+	for range time.Tick(time.Second) {
+		a.mu.Lock()
+		if a.cfg.WowDir != "" {
+			if s := stamp(savedFiles(a.cfg.WowDir)); s != a.stamp {
+				a.reload()
+				a.notify("game")
+			}
+		}
+		if len(a.clients) > 0 {
+			a.lastSeen = time.Now()
+		}
+		idle := time.Since(a.lastSeen)
+		a.mu.Unlock()
+		if idle > 90*time.Second { // the window is closed
+			os.Exit(0)
+		}
+	}
+}
+
+func (a *App) refresh() {
+	a.mu.Lock()
+	if a.loading {
+		a.mu.Unlock()
+		return
+	}
+	a.loading = true
+	old := a.db
+	a.notify("loading")
+	a.mu.Unlock()
+	rp := a.cfg.Repo
+	if repo != "" {
+		rp = repo
+	}
+	db, err := refreshData(filepath.Join(a.dir, "data"), old, rp)
+	a.mu.Lock()
+	a.loading, a.dataErr = false, ""
+	if err != nil {
+		a.dataErr = err.Error()
+	} else {
+		db.addNames(a.names.got)
+		a.db = db
+		if addonInstalled(a.cfg.WowDir) {
+			installAddon(a.cfg.WowDir, db.indexLua())
+		}
+		a.writeAppData()
+	}
+	a.notify("data")
+	a.mu.Unlock()
+}
+
+// keepFresh looks for newer item data and a newer version, also while the app stays open.
+func (a *App) keepFresh() {
+	for {
+		a.mu.Lock()
+		old := time.Since(a.db.Date) > 6*time.Hour
+		a.mu.Unlock()
+		if old {
+			a.refresh()
+		}
+		a.checkUpdate()
+		time.Sleep(time.Hour)
+	}
+}
+
+func (a *App) install() error {
+	re, err := installAddon(a.cfg.WowDir, a.db.indexLua())
+	a.restart = a.restart || re
+	a.written, a.lastData = "", nil
+	a.writeAppData()
+	return err
+}
+
+func (a *App) char(key string) *Char {
+	if a.sv == nil {
+		return nil
+	}
+	if c := a.sv.chars[key]; c != nil {
+		return c
+	}
+	var best *Char
+	for _, c := range a.sv.chars {
+		if best == nil || c.Updated > best.Updated || c.Updated == best.Updated && c.Key < best.Key {
+			best = c
+		}
+	}
+	return best
+}
+
+var linkRe = regexp.MustCompile(`item[=:/](\d+)`)
+var numRe = regexp.MustCompile(`^\d+$`)
+
+func (a *App) find(q string) []int {
+	q = strings.TrimSpace(q)
+	var ids []int
+	for _, m := range linkRe.FindAllStringSubmatch(q, 100) {
+		ids = append(ids, atoi(m[1]))
+	}
+	if len(ids) == 0 {
+		all := strings.FieldsFunc(q, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' })
+		for _, f := range all {
+			if !numRe.MatchString(f) {
+				ids = nil
+				break
+			}
+			ids = append(ids, atoi(f))
+		}
+	}
+	if len(ids) > 0 {
+		var ok []int
+		seen := map[int]bool{}
+		for _, i := range ids {
+			if !seen[i] && a.db.itemName(i).En != fmt.Sprintf("Item %d", i) {
+				ok = append(ok, i)
+			}
+			seen[i] = true
+		}
+		return ok
+	}
+	w := fold(q)
+	if len(w) < 2 {
+		return nil
+	}
+	var front, back []int
+	for _, e := range a.db.search {
+		if i := strings.Index(e.fold, w); i >= 0 {
+			if i == 0 || e.fold[i-1] == '\n' {
+				front = append(front, e.id)
+			} else {
+				back = append(back, e.id)
+			}
+		}
+	}
+	return append(front, back...)
+}
+
+type hit struct {
+	ID   int  `json:"id"`
+	Name Name `json:"name"`
+	Q    int  `json:"q"`
+	RL   int  `json:"rl"`
+	IL   int  `json:"il"`
+	Slot int  `json:"slot"`
+	On   bool `json:"on"`
+}
+
+func send(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(v)
+}
+
+func (a *App) state(key string) map[string]any {
+	c := a.char(key)
+	type ch struct {
+		Key     string `json:"key"`
+		Name    string `json:"name"`
+		Realm   string `json:"realm"`
+		Level   int    `json:"level"`
+		Class   int    `json:"class"`
+		Faction string `json:"faction"`
+		Updated int    `json:"updated"`
+		N       int    `json:"n"`
+		Scanned bool   `json:"scanned"`
+		Skills  []any  `json:"skills"`
+	}
+	chars := []ch{}
+	if a.sv != nil {
+		for _, x := range a.sv.chars {
+			sk := []any{}
+			for _, id := range sortedKeys(x.Skills) {
+				sk = append(sk, map[string]any{"name": a.db.profName(id), "n": x.Skills[id]})
+			}
+			chars = append(chars, ch{x.Key, x.Name, x.Realm, x.Level, x.Class, x.Faction, x.Updated, len(x.List), len(x.Scanned) > 0, sk})
+		}
+	}
+	sort.Slice(chars, func(i, j int) bool {
+		return chars[i].Updated > chars[j].Updated || chars[i].Updated == chars[j].Updated && chars[i].Key < chars[j].Key
+	})
+	items := []*ItemView{}
+	cur := ""
+	if c != nil {
+		cur = c.Key
+		for _, id := range sortedKeys(c.List) {
+			items = append(items, a.db.view(c, id))
+		}
+	}
+	return map[string]any{"version": version, "chars": chars, "char": cur, "items": items, "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
+		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
+		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
+		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
+}
+
+func (a *App) routes(port string) http.Handler {
+	m := http.NewServeMux()
+	sub, _ := fs.Sub(web, "web")
+	m.Handle("/", http.FileServer(http.FS(sub)))
+	get := func(p string, f func(r *http.Request) any) {
+		m.HandleFunc("GET "+p, func(w http.ResponseWriter, r *http.Request) {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			send(w, f(r))
+		})
+	}
+	// view is a page of the window: names it shows only in English are looked up afterwards
+	view := func(p string, f func(r *http.Request) any) {
+		get(p, func(r *http.Request) any {
+			a.db.miss = map[nameKey]string{}
+			v := f(r)
+			a.want(a.db.miss, true)
+			a.db.miss = nil
+			return v
+		})
+	}
+	m.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-GearCompass", version) })
+	view("/api/state", func(r *http.Request) any { return a.state(r.URL.Query().Get("char")) })
+	view("/api/item", func(r *http.Request) any {
+		q := r.URL.Query()
+		return a.db.view(a.char(q.Get("char")), atoi(q.Get("id")))
+	})
+	get("/api/search", func(r *http.Request) any {
+		q := r.URL.Query()
+		c := a.char(q.Get("char"))
+		ids := a.find(q.Get("q"))
+		total := len(ids)
+		if total > 60 {
+			ids = ids[:60]
+		}
+		out := []hit{}
+		for _, id := range ids {
+			h := hit{ID: id, Name: a.db.itemName(id), Q: 1}
+			if g := a.db.g.Items[fmt.Sprint(id)]; g != nil {
+				h.Q, h.RL, h.IL, h.Slot = g.Q, g.RL, g.IL, g.S
+			}
+			if c != nil {
+				_, h.On = c.List[id]
+			}
+			out = append(out, h)
+		}
+		return map[string]any{"hits": out, "total": total}
+	})
+	raters := func(c *Char) ([2]*gBuild, [2]*Rater, bool) {
+		b, auto := a.db.specs(c, a.cfg.Specs[c.Key])
+		return b, [2]*Rater{a.db.rater(c, b[0]), a.db.rater(c, b[1])}, auto
+	}
+	spec := func(b *gBuild, r *Rater) any {
+		if b == nil {
+			return nil
+		}
+		return map[string]any{"id": b.ID, "name": nm(b.N, b.De), "unit": r.Unit}
+	}
+	get("/api/instances", func(r *http.Request) any {
+		c := a.char(r.URL.Query().Get("char"))
+		if c == nil {
+			return map[string]any{"list": a.db.instList(nil, [2]*Rater{}), "specs": []any{nil, nil}}
+		}
+		b, rs, _ := raters(c)
+		return map[string]any{"list": a.db.instList(c, rs), "specs": []any{spec(b[0], rs[0]), spec(b[1], rs[1])}, "gear": c.HasGear}
+	})
+	view("/api/instance", func(r *http.Request) any {
+		q := r.URL.Query()
+		in := a.db.instance(q.Get("key"))
+		if in == nil {
+			return map[string]string{"error": "gone"}
+		}
+		c := a.char(q.Get("char"))
+		if c == nil {
+			return a.db.instView(nil, nil, in)
+		}
+		_, rs, _ := raters(c)
+		k := 0
+		if q.Get("spec") == "1" && rs[1] != nil {
+			k = 1
+		}
+		return a.db.instView(c, rs[k], in)
+	})
+	view("/api/character", func(r *http.Request) any {
+		c := a.char(r.URL.Query().Get("char"))
+		if c == nil || a.db.class(c.Class) == nil {
+			return map[string]any{}
+		}
+		b, rs, auto := raters(c)
+		all := []any{}
+		for _, x := range a.db.class(c.Class).Builds {
+			all = append(all, map[string]any{"id": x.ID, "name": nm(x.N, x.De), "tree": x.Tree})
+		}
+		out := map[string]any{"gear": c.HasGear, "auto": auto, "tree": c.Tree, "points": c.Points, "builds": all, "chosen": a.cfg.Specs[c.Key],
+			"specs": []any{spec(b[0], rs[0]), spec(b[1], rs[1])}, "low": c.Level < 60, "bank": len(c.Bank)}
+		slots := []any{a.db.character(rs[0]), nil}
+		if rs[1] != nil {
+			slots[1] = a.db.character(rs[1])
+		}
+		out["slots"] = slots
+		return out
+	})
+	m.HandleFunc("GET /icon/{id}", a.serveIcon)
+	m.HandleFunc("GET /api/tip", a.serveTip)
+	view("/api/quick", func(r *http.Request) any {
+		q := r.URL.Query()
+		c := a.char(q.Get("char"))
+		if c == nil {
+			return map[string]any{"items": []any{}}
+		}
+		_, rs, _ := raters(c)
+		k := 0
+		if q.Get("spec") == "1" && rs[1] != nil {
+			k = 1
+		}
+		u := ""
+		if rs[k] != nil {
+			u = rs[k].Unit
+		}
+		return map[string]any{"items": a.db.quick(c, rs[k]), "unit": u, "money": c.Money, "scanned": len(c.Scanned) > 0}
+	})
+	view("/api/bis", func(r *http.Request) any {
+		q := r.URL.Query()
+		c := a.char(q.Get("char"))
+		class, build, phase := atoi(q.Get("class")), validBuild(q.Get("build")), 0
+		if q.Get("phase") == "1" {
+			phase = 1
+		}
+		all := []any{}
+		for id := 1; id <= 11; id++ {
+			if cl := a.db.class(id); cl != nil {
+				bs := []any{}
+				for _, b := range cl.Builds {
+					bs = append(bs, map[string]any{"id": b.ID, "name": nm(b.N, b.De)})
+				}
+				all = append(all, map[string]any{"class": id, "builds": bs})
+			}
+		}
+		var rt *Rater
+		if class == 0 {
+			class = 7
+			if c != nil {
+				class = c.Class
+			}
+		}
+		cl := a.db.class(class)
+		if cl == nil {
+			return map[string]string{"error": "gone"}
+		}
+		if c != nil && c.Class != class {
+			c = nil // the list of another class says nothing about this character
+		}
+		var pick *gBuild
+		if c != nil {
+			b, rs, _ := raters(c)
+			pick, rt = b[0], rs[0]
+		}
+		for _, b := range cl.Builds {
+			if b.ID == build || pick == nil {
+				pick = b
+				if b.ID == build {
+					break
+				}
+			}
+		}
+		if c != nil {
+			rt = a.db.rater(c, pick)
+		}
+		slots, n := a.db.bis(c, rt, class, pick.ID, phase)
+		u := ""
+		if rt != nil {
+			u = rt.Unit
+		}
+		return map[string]any{"slots": slots, "sources": n, "class": class, "build": pick.ID, "name": nm(pick.N, pick.De), "all": all, "mine": c != nil, "unit": u}
+	})
+	type body struct {
+		Char   string  `json:"char"`
+		Items  []int   `json:"items"`
+		Op     string  `json:"op"`
+		WowDir *string `json:"wowDir"`
+		Lang   string  `json:"lang"`
+
+		Specs *[2]string `json:"specs"`
+		Log   *bool      `json:"log"`
+		Repo  *string    `json:"repo"`
+		Theme string     `json:"theme"`
+	}
+	post := func(p string, f func(b body) error) {
+		m.HandleFunc("POST "+p, func(w http.ResponseWriter, r *http.Request) {
+			// a web page can not send this header to another origin, so only our own window gets through
+			if r.Header.Get("X-GearCompass") != "1" {
+				http.Error(w, "forbidden", 403)
+				return
+			}
+			var b body
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&b); err != nil {
+				http.Error(w, "bad request", 400)
+				return
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if err := f(b); err != nil {
+				send(w, map[string]string{"error": err.Error()})
+				return
+			}
+			send(w, map[string]bool{"ok": true})
+		})
+	}
+	post("/api/op", func(b body) error {
+		c := a.sv.chars[b.Char]
+		if c == nil || b.Op != "add" && b.Op != "remove" || len(b.Items) > 200 {
+			return fmt.Errorf("nochar")
+		}
+		for _, it := range b.Items {
+			if _, on := c.List[it]; it <= 0 || on == (b.Op == "add") {
+				continue
+			}
+			id := time.Now().UnixMilli()
+			if n := len(a.cfg.Ops); n > 0 && a.cfg.Ops[n-1].ID >= id {
+				id = a.cfg.Ops[n-1].ID + 1
+			}
+			if id <= a.sv.lastOp[c.file] {
+				id = a.sv.lastOp[c.file] + 1
+			}
+			o := Op{id, b.Char, it, b.Op, time.Now().Unix()}
+			a.cfg.Ops = append(a.cfg.Ops, o)
+			applyPending(a.sv, []Op{o})
+		}
+		a.save()
+		a.writeAppData()
+		return nil
+	})
+	post("/api/settings", func(b body) error {
+		if b.Lang == "de" || b.Lang == "en" {
+			a.cfg.Lang = b.Lang
+		}
+		if c := a.sv.chars[b.Char]; b.Specs != nil && c != nil {
+			if a.cfg.Specs == nil {
+				a.cfg.Specs = map[string][2]string{}
+			}
+			a.cfg.Specs[b.Char] = *b.Specs
+			a.writeAppData()
+		}
+		if b.Theme == "stone" || b.Theme == "folio" {
+			a.cfg.Theme = b.Theme
+		}
+		if b.Log != nil {
+			a.cfg.NoLog = !*b.Log
+			a.here = ""
+			a.writeAppData()
+		}
+		if b.Repo != nil {
+			if a.cfg.Repo = cleanRepo(*b.Repo); a.cfg.Repo == "" && *b.Repo != "" {
+				return fmt.Errorf("badrepo")
+			}
+			go a.checkUpdate()
+		}
+		if b.WowDir != nil {
+			d, err := flavorDir(*b.WowDir)
+			if err != nil {
+				return err
+			}
+			a.cfg.WowDir, a.written = d, ""
+			a.reload()
+		}
+		a.save()
+		return nil
+	})
+	post("/api/install", func(b body) error {
+		if a.cfg.WowDir == "" {
+			return fmt.Errorf("nofolder")
+		}
+		return a.install()
+	})
+	post("/api/check", func(b body) error { go a.checkUpdate(); return nil })
+	post("/api/update", func(b body) error { go a.applyUpdate(); return nil })
+	post("/api/quit", func(b body) error {
+		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
+		return nil
+	})
+	post("/api/refresh", func(b body) error { go a.refresh(); return nil })
+	m.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
+		fl, ok := w.(http.Flusher)
+		if !ok {
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-store")
+		c := make(chan string, 8)
+		a.mu.Lock()
+		a.clients[c] = true
+		a.mu.Unlock()
+		defer func() {
+			a.mu.Lock()
+			delete(a.clients, c)
+			a.lastSeen = time.Now()
+			a.mu.Unlock()
+		}()
+		fmt.Fprint(w, "data: hello\n\n")
+		fl.Flush()
+		beat := time.NewTicker(20 * time.Second)
+		defer beat.Stop()
+		for {
+			select {
+			case s := <-c:
+				fmt.Fprintf(w, "data: %s\n\n", s)
+			case <-beat.C:
+				fmt.Fprint(w, ": beat\n\n")
+			case <-r.Context().Done():
+				return
+			}
+			fl.Flush()
+		}
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// a foreign host name pointing at this computer must not reach the data
+		if r.Host != "127.0.0.1:"+port && r.Host != "localhost:"+port {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		m.ServeHTTP(w, r)
+	})
+}
+
+// running returns the version of the app that already answers there, or "".
+func running(url string) string {
+	c := http.Client{Timeout: 2 * time.Second}
+	r, err := c.Get(url + "api/ping")
+	if err != nil {
+		return ""
+	}
+	defer r.Body.Close()
+	return r.Header.Get("X-GearCompass")
+}
+
+func main() {
+	port := flag.String("port", "47826", "local port")
+	noOpen := flag.Bool("no-window", false, "do not open a window")
+	dir := flag.String("dir", "", "settings folder")
+	offline := flag.Bool("offline", false, "do not look for newer item data")
+	takeover := flag.Bool("takeover", false, "take over from the version before after an update")
+	flag.Parse()
+	if *dir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			base = "."
+		}
+		*dir = filepath.Join(base, "GearCompass")
+	}
+	os.MkdirAll(*dir, 0o755)
+	// Windows takes file types from the registry, where other programs sometimes break them
+	mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
+	mime.AddExtensionType(".css", "text/css; charset=utf-8")
+	mime.AddExtensionType(".svg", "image/svg+xml")
+	var ln net.Listener
+	var err error
+	url, waits := "", 0
+	for first := atoi(*port); ; {
+		url = "http://127.0.0.1:" + *port + "/"
+		if ln, err = net.Listen("tcp", "127.0.0.1:"+*port); err == nil {
+			break
+		}
+		if v := running(url); v != "" {
+			// an update takes over from the version before; so does a newer file started by hand
+			if (*takeover || newer(version, v)) && waits < 60 {
+				if waits == 0 && !*takeover {
+					r, _ := http.NewRequest("POST", url+"api/quit", strings.NewReader("{}"))
+					r.Header.Set("X-GearCompass", "1")
+					if q, err := http.DefaultClient.Do(r); err == nil {
+						q.Body.Close()
+					}
+				}
+				waits++
+				time.Sleep(250 * time.Millisecond)
+				continue
+			}
+			if !*noOpen {
+				openWindow(url)
+			}
+			return
+		}
+		if *takeover && waits < 60 { // the old one is just closing
+			waits++
+			time.Sleep(250 * time.Millisecond)
+			continue
+		}
+		next := atoi(*port) + 1
+		if next > first+20 {
+			os.WriteFile(filepath.Join(*dir, "error.txt"), []byte(err.Error()), 0o644)
+			os.Exit(1)
+		}
+		*port = strconv.Itoa(next)
+	}
+	db, err := loadDB(filepath.Join(*dir, "data"))
+	if err != nil {
+		os.WriteFile(filepath.Join(*dir, "error.txt"), []byte(err.Error()), 0o644)
+		os.Exit(1)
+	}
+	a := &App{dir: *dir, db: db, cfg: loadConfig(filepath.Join(*dir, "config.json")), clients: map[chan string]bool{}, lastSeen: time.Now()}
+	a.names = loadNames(*dir)
+	db.addNames(a.names.got)
+	if a.cfg.WowDir == "" || !isDir(a.cfg.WowDir) {
+		a.cfg.WowDir = detectWow()
+	}
+	if addonInstalled(a.cfg.WowDir) {
+		a.restart, _ = installAddon(a.cfg.WowDir, db.indexLua()) // keep it in step with this version of the app
+	}
+	a.port, a.offline = *port, *offline
+	a.reload()
+	go a.watch()
+	go a.watchLog()
+	if !*offline {
+		go a.keepFresh()
+	}
+	go func() {
+		time.Sleep(20 * time.Second)
+		a.mu.Lock()
+		a.want(a.db.addonNames(), false)
+		a.mu.Unlock()
+	}()
+	if exe, err := ownExe(); err == nil {
+		go func() { time.Sleep(3 * time.Second); os.Remove(exe + ".old") }()
+	}
+	if !*noOpen && !*takeover { // after an update the open window reconnects by itself
+		go func() { time.Sleep(150 * time.Millisecond); openWindow(url) }()
+	}
+	http.Serve(ln, a.routes(*port))
+}

@@ -1,0 +1,33 @@
+# A push to main with a new number in version.txt builds that version and publishes it.
+# Every running app then offers it as an update.
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+      - run: go vet . && go test .
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          V=$(tr -d '[:space:]' < version.txt)
+          if gh release view "v$V" >/dev/null 2>&1; then echo "v$V is already out"; exit 0; fi
+          mkdir out
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui -X main.repo=$REPO" -o out/GearCompass.exe .
+          SUM=$(sha256sum out/GearCompass.exe | cut -d' ' -f1)
+          jq -n --arg v "$V" --arg s "$SUM" --slurpfile n notes.json '{version:$v,sha256:$s,notes:$n[0]}' > out/latest.json
+          jq -r '.de + "\n\n" + .en' notes.json > out/notes.md
+          gh release create "v$V" out/GearCompass.exe out/latest.json --target "$GITHUB_SHA" --title "GearCompass $V" --notes-file out/notes.md
