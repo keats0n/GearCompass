@@ -150,9 +150,10 @@ type ItemView struct {
 	Added    int            `json:"added"`
 	List     string         `json:"list,omitempty"`
 	Need     int            `json:"need,omitempty"`
-	Mat      bool           `json:"mat,omitempty"`  // a trade good
-	Kind     string         `json:"kind,omitempty"` // mat, recipe, quest: what it is, if it can not be worn
-	How      string         `json:"how,omitempty"`  // enchant, fish, skin: how a trade good is made, if no place is known
+	Mat      bool           `json:"mat,omitempty"`    // a trade good
+	Kind     string         `json:"kind,omitempty"`   // mat, recipe, quest: what it is, if it can not be worn
+	Vendor   int            `json:"vendor,omitempty"` // price of a trade good that vendors always have
+	How      string         `json:"how,omitempty"`    // enchant, fish, skin: how a trade good is made, if no place is known
 	Farm     *Farm          `json:"farm,omitempty"`
 	Zones    []Name         `json:"zones,omitempty"`
 	State    string         `json:"state"` // owned, ready, missing, unsure, closed, blocked, unknown
@@ -818,7 +819,7 @@ func (w *Way) rate(c *Char) {
 	if w.Reals > 0 {
 		s += 10
 	} else if w.T == "vendor" && w.Price == 0 { // he wants something the data does not name
-		s += 6
+		s += 20
 		if c != nil {
 			w.Open++
 		}
@@ -913,7 +914,7 @@ func (d *DB) view(c *Char, id int) *ItemView {
 	if g == nil {
 		k := strconv.Itoa(id)
 		if m := d.g.Materials[k]; m != nil {
-			v.Mat, v.Kind = true, "mat"
+			v.Mat, v.Kind, v.Vendor = true, "mat", m.Vp
 			if m.Q > 0 {
 				v.Q = m.Q
 			}
@@ -930,6 +931,10 @@ func (d *DB) view(c *Char, id int) *ItemView {
 	switch {
 	case v.Owned >= max(1, v.Need):
 		v.State = "owned"
+	case len(v.Ways) == 0 && (v.Vendor > 0 || len(v.Zones) > 0): // materials with a zone or a vendor, but no single source
+		v.State = "ready"
+	case len(v.Ways) == 0 && v.How != "":
+		v.State = "unsure"
 	case len(v.Ways) == 0:
 		v.State = "unknown"
 	case v.Ways[0].Block == "closed":

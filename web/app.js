@@ -40,7 +40,7 @@ const SCENE={389:"fire",3065:"cave",2999:"crypt",43:"forest",36:"cave",33:"keep"
 const RISE=new Set(["fire","camp"]);
 // heading over a painted landscape; every page starts with one
 function hero(scene,left,right){
-  return h("header.hero",{class:RISE.has(scene)?"rise":""},h("img.art",{src:`art/${scene}.jpg`,alt:""}),h("span.motes",{"aria-hidden":"true"},Array.from({length:9},()=>h("i"))),
+  return h("header.hero",{class:RISE.has(scene)?"rise":""},h("img.art",{src:`art/${scene}.jpg`,alt:""}),h("span.motes",{"aria-hidden":"true"},Array.from({length:9},()=>h("i"))),backBtn(),
     h("div.herotext",null,h("div",null,left),right));
 }
 const CREST={1:"M17 13l5 1 19 25-3 3-21-24zM47 13l-5 1-19 25 3 3 21-24zM14 40l9 9M50 40l-9 9M17 50l4-4M47 50l-4-4",2:"M20 14h24v13H20zM29 27h6v25h-6zM16 17v7M48 17v7M27 47h10",3:"M22 11c22 5 22 37 0 42M22 11v42M14 32h34M41 25l9 7-9 7M14 27v10",4:"M20 12l5 6v19h-7V18zM15 38h13M21 38v12M44 12l-5 6v19h7V18zM36 38h13M42 38v12",5:"M32 9l5.500 17.500L55 32l-17.500 5.500L32 55l-5.500-17.500L9 32l17.500-5.500zM17 17l5 5M47 17l-5 5M17 47l5-5M47 47l-5-5",7:"M36 9L19 35h12l-5 20 19-28H33z",8:"M32 10l5 10 11 2-8 8 2 12-10-6-10 6 2-12-8-8 11-2zM32 40v14M25 50h14",9:"M32 9c4 9 14 14 14 27a14 14 0 01-28 0c0-7 5-9 6-16 4 3 4 6 4 9 3-5 5-11 4-20zM32 37a6 6 0 010 12 6 6 0 010-12",11:"M32 33c8 0 13 7 13 13 0 7-7 7-13 5-6 2-13 2-13-5 0-6 5-13 13-13zM17 23a4 6 0 010 12 4 6 0 010-12zM27 13a4 7 0 010 14 4 7 0 010-14zM38 13a4 7 0 010 14 4 7 0 010-14zM47 23a4 6 0 010 12 4 6 0 010-12z"};
@@ -133,36 +133,62 @@ function filterBar(kinds,orders,order,setOrder){
     orders?h("span.end",null,pickList(t("f_order"),orders.map(o=>[o,t("o_"+o)]),order,setOrder)):null);
 }
 
+let loads=0;
 async function load(){
-  const c=S?S.char:"";
-  S=await api("state?char="+encodeURIComponent(c));
+  const my=++loads,c=S?S.char:"",n=await api("state?char="+encodeURIComponent(c));
+  if(my!==loads)return; // a newer one is on its way
+  S=n;
   if(shownVersion&&shownVersion!==S.version)return location.reload();
   shownVersion=S.version;
   if(!lang){lang=S.lang||(navigator.language.startsWith("de")?"de":"en");if(!S.lang)api("settings",{lang})}
   document.documentElement.lang=lang;document.documentElement.dataset.theme=S.theme||"stone";
-  extra=sel?await api(`item?id=${sel}&char=${encodeURIComponent(S.char)}`):null;
+  const id=sel,x=id?await api(`item?id=${id}&char=${encodeURIComponent(S.char)}`):null;
+  if(id===sel)extra=x; // another item may have been opened meanwhile
   if(LST&&!S.lists.includes(LST))LST=null;
   if(query)await find();
   await fetchView();
   draw();
 }
 const cq=()=>"char="+encodeURIComponent(S.char);
+let turn=0; // answers to an older click must not replace those to a newer one
 async function fetchView(){
-  if(view==="home")home=real()?await api("home?"+cq()):null;
+  const my=++turn,late=()=>my!==turn;
+  if(view==="home"){const r=real()?await api("home?"+cq()):null;if(late())return;home=r}
   if(view==="dungeons"){
-    insts=await api("instances?"+cq());
+    const l=await api("instances?"+cq());if(late())return;insts=l;
     if(spec===1&&!insts.specs[1])spec=0;
     if(instKey&&!instKey.startsWith("@")&&!insts.list.some(i=>i.key===instKey))instKey=null;
     if(!instKey)instKey=S.here||"@quick";
-    quick=instKey==="@quick"?await api(`quick?spec=${spec}&${cq()}`):null;
-    inst=instKey&&!instKey.startsWith("@")?await api(`instance?key=${encodeURIComponent(instKey)}&spec=${spec}&${cq()}`):null;
+    const q=instKey==="@quick"?await api(`quick?spec=${spec}&${cq()}`):null;if(late())return;quick=q;
+    const i=instKey&&!instKey.startsWith("@")?await api(`instance?key=${encodeURIComponent(instKey)}&spec=${spec}&${cq()}`):null;if(late())return;inst=i;
   }
-  if(view==="character")chr=await api("character?"+cq());
-  if(view==="bis")bis=await api(`bis?class=${bisAsk.cls||""}&build=${bisAsk.build}&phase=${bisAsk.phase}&${cq()}`);
+  if(view==="character"){const r=await api("character?"+cq());if(late())return;chr=r}
+  if(view==="bis"){const r=await api(`bis?class=${bisAsk.cls||""}&build=${bisAsk.build}&phase=${bisAsk.phase}&${cq()}`);if(late())return;bis=r}
 }
-async function go(v,key){if(v==="goals")sel=0;view=v;if(key)instKey=key;await fetchView();draw();$(".main").scrollTop=0}
+/* where you came from: every page keeps its place, the back button of the mouse and Alt+Left work too */
+let H=[],at=0;
+const sig=()=>[view,view==="goals"?sel||"L"+LST:"",view==="dungeons"?instKey:""].join("|");
+const opened=()=>[...document.querySelectorAll(".main details")].map(d=>d.open);
+const reopen=o=>{const l=document.querySelectorAll(".main details");if(o.length===l.length)l.forEach((d,k)=>{d.open=o[k]})};
+const snap=()=>({view,sel,LST,instKey,spec,query,bis:{...bisAsk},farm:{...farmAt},top:$(".main")?.scrollTop||0,side:$(".scroll")?.scrollTop||0,open:opened(),
+  name:view==="goals"&&sel&&extra?extra.name:view==="dungeons"&&instKey&&instKey[0]!=="@"&&inst?inst.name:null});
+function step(s,was){if(sig()===was)return;H[at]=s;H.length=++at;history.pushState({i:at},"")}
+const placeOf=s=>s.name?N(s.name):s.view==="goals"?listName(s.LST):s.view==="dungeons"?t(s.instKey==="@places"?"places":"quick"):t(s.view);
+const backBtn=()=>at>0&&H[at-1]&&(view==="goals"&&sel||view==="dungeons"&&H[at-1].view!=="dungeons")?h("button.btn.back",{onclick(){history.back()}},"‹ "+t("back",{x:placeOf(H[at-1])})):null;
+addEventListener("popstate",async e=>{
+  document.querySelectorAll("dialog").forEach(d=>d.close());
+  const i=e.state?.i,s=H[i];H[at]=snap();at=i||0;
+  if(!s){view="home";sel=0;await fetchView();draw();return}
+  ({view,sel,LST,instKey,spec,query}=s);Object.assign(bisAsk,s.bis);farmAt=s.farm;tipMute=0;
+  if(LST&&!S.lists.includes(LST))LST=null;
+  if(query)await find();else hits=null;
+  opening++;const id=sel,x=id?await api(`item?id=${id}&${cq()}`):null;if(id===sel)extra=x;
+  await fetchView();if(at!==i)return;draw();reopen(s.open);$(".main").scrollTop=s.top;if($(".scroll"))$(".scroll").scrollTop=s.side;
+});
+async function go(v,key,list){const s=snap(),was=sig();opening++;if(v==="goals"||v==="home"){query="";hits=null}if(v==="goals"){sel=0;if(list!==undefined)LST=list}view=v;if(key)instKey=key;await fetchView();step(s,was);draw();$(".main").scrollTop=0}
 async function find(){const q=query;const r=await api(`search?q=${encodeURIComponent(q)}&char=${encodeURIComponent(S.char)}`);if(q===query)hits=r}
-async function open(id){mapClose();tipMute=id;const x=await api(`item?id=${id}&char=${encodeURIComponent(S.char)}`);view="goals";sel=id;extra=x;draw();$(".main").scrollTop=0}
+let opening=0;
+async function open(id){mapClose();tipMute=id;const s=snap(),was=sig(),my=++opening,x=await api(`item?id=${id}&char=${encodeURIComponent(S.char)}`);if(my!==opening)return;view="goals";sel=id;extra=x;step(s,was);draw();$(".main").scrollTop=0}
 async function change(op,items,list=LST||"",n=0){
   const r=await api("op",{char:S.char,items,op,list:list||"",n});
   if(r.error)return toast(errText(r.error));
@@ -223,7 +249,7 @@ function side(){
         S.char?plus(x.id,x.on,N(x.name)):null)):h("p.group",null,t("nohits"))];
   }else{
     const mine=S.items.filter(i=>onLst(i)&&(!F.goal||GROUP[i.slot]===F.goal));
-    list=[h("div.lists",null,[null,...lists()].map(l=>{const n=S.items.filter(i=>l===null||(i.list||"")===l).length;return h("button",{"aria-pressed":view==="goals"&&!sel&&LST===l,onclick(){LST=l;go("goals")}},h("span",null,listName(l)),h("b",null,n))}),h("button.new",{onclick(){newList(()=>go("goals"))}},t("l_newdots"))),
+    list=[h("div.lists",null,[null,...lists()].map(l=>{const n=S.items.filter(i=>l===null||(i.list||"")===l).length;return h("button",{"aria-pressed":view==="goals"&&!sel&&LST===l,onclick(){go("goals",null,l)}},h("span",null,listName(l)),h("b",null,n))}),h("button.new",{onclick(){newList(()=>go("goals"))}},t("l_newdots"))),
       GROUPS.map(g=>{const l=order(mine).filter(i=>i.state===g);
         return l.length?[h("div.group",null,h("span",null,t(!real()&&(g==="ready"||g==="missing"||g==="unsure")?"g_saved":"g_"+g)),h("span",null,l.length)),l.map(i=>h("button.row",{"aria-current":view==="goals"&&sel===i.id,...hover(i.id),onclick(){open(i.id)}},ico(i.id,i.q,i.slot,"s"),h("span.nm",{class:"q"+i.q},N(i.name)),real()?h("span.dot."+g):null,h("small",null,way(i))))]:null})];
   }
@@ -231,7 +257,8 @@ function side(){
 }
 const plus=(id,on,name)=>h("button.btn.plus",{"aria-label":t(on?"onlist":"add")+": "+name,title:t(on?"onlist":"add"),"aria-pressed":!!on,onclick(){change(on?"remove":"add",[id])}},(()=>{const v=glyph("any");v.firstChild.setAttribute("d","M12 2.500l2.900 6.200 6.800.8-5 4.700 1.300 6.700-6-3.300-6 3.300 1.300-6.700-5-4.700 6.800-.8z");return v})());
 // what to say about an item in a list
-const way=i=>{const n=i.need>0?nf(i.owned)+" / "+nf(i.need):"";return [n,i.mat&&i.zones?i.zones.map(N).join(", "):i.ways.length&&i.state!=="owned"?line(i.ways[0]):t("slot")[i.slot]||""].filter(Boolean).join(", ")};
+const toDo=w=>w?(w.quests||[]).filter(q=>q.s==="open"||q.s==="log").length:0;
+const way=i=>{const n=i.need>0?nf(i.owned)+" / "+nf(i.need):"";return [n,i.mat&&i.vendor?t("m_vendor",{x:money(i.vendor)}):i.mat&&i.zones?i.zones.map(N).join(", "):i.how?t("hs_"+i.how):i.ways.length&&i.state!=="owned"?line(i.ways[0]):t("slot")[i.slot]||"",!i.mat&&i.state!=="owned"&&toDo(i.ways[0])>1?t("qk_left",{n:toDo(i.ways[0])}):""].filter(Boolean).join(", ")};
 // one line: what and where
 function line(w){
   const at=w.dungeon?N(w.dungeon.name):w.place?N(w.place.zone):"";
@@ -256,7 +283,7 @@ function page(){
   let b;
   if(view==="settings")b=settings();
   else if(view==="home")b=homePage();
-  else if(view==="goals")b=sel&&extra?item(extra):listPage();
+  else if(view==="goals")b=!sel?listPage():extra&&extra.id===sel?item(extra):null;
   else if(view==="bis")b=bis&&!bis.error?bisPage():null;
   else if(!real())b=setup();
   else if(view==="dungeons")b=instKey==="@places"?places():instKey==="@quick"?quickPage():inst&&!inst.error?dungeon():null;
@@ -308,13 +335,13 @@ function item(i){
   const need=usable?(best.missing+i.reqs.filter(r=>r.s==="miss"&&!best.reqs.some(b=>b.k===r.k&&b.s==="miss"&&b.n>=r.n)).length):0;
   let head,lead="";
   if(i.state==="owned")head=t("ownedS");
-  else if(i.state==="unknown"){head=i.mat?t(i.how?"how_"+i.how:"how_none"):t("unknownS");lead=t(i.mat?i.how==="enchant"?"how_enchantL":"how_L":"unknownL")}
+  else if(i.state==="unknown"||i.how&&!best){head=i.mat?t(i.how?"how_"+i.how:"how_none"):t("unknownS");lead=t(i.mat?i.how==="enchant"?"how_enchantL":"how_L":"unknownL")}
   else if(i.state==="closed")head=t("closedS",{x:N(best.closed)});
   else if(i.state==="blocked")head=t("blockedS");
   else if(!real())head=t("nochar");
-  else if(need===0&&(best.quests||[]).filter(q=>q.s==="open"||q.s==="log").length>1)head=t("questsleft",{n:best.quests.filter(q=>q.s==="open"||q.s==="log").length});
-  else if(need===0&&best.t==="trade")head=t("tradehead");
-  else if(need===0&&best.open)head=best.open===1?t("unsure1"):t("unsuren",{n:best.open});
+  else if(need===0&&toDo(best)>1)head=t("questsleft",{n:toDo(best)});
+  else if(need===0&&best&&best.t==="trade")head=t("tradehead");
+  else if(need===0&&best&&best.open)head=best.open===1?t("unsure1"):t("unsuren",{n:best.open});
   else head=need===0?t("ready"):need===1?t("miss1"):t("missn",{n:need});
   if(usable&&i.state!=="owned")lead=t("best",{x:line(best)});
   const farmed=i.mat&&i.farm; // materials: the map comes first, and the drops are on it
@@ -339,7 +366,7 @@ function route(w,i){
   if(w.quests)out.push(...chain(w.quests));
   if(w.t==="craft"){
     if(w.order)out.push(stop("note",t("order",{x:N(w.prof)}),"",h("p",null,t("orderS")),h("details",null,h("summary",null,t("r_self",{x:N(w.prof)})),recipe(w))));
-    if(w.mats)out.push(mats(w.mats));
+    if(w.mats)out.push(mats(w.mats,w,i));
   }
   if(w.t!=="quest"&&!(w.t==="craft"&&w.order))out.push(goal(w,i));
   else if(w.quests&&out.length){out[out.length-1].classList.add("goal");if(w.t05)out[out.length-1].append(h("p",null,t("t05")));if(w.choice)out[out.length-1].append(h("p",null,h("b",null,t("q_choice"))))}
@@ -379,9 +406,15 @@ function recipe(w){
 }
 const brief=b=>N(b.name)+(b.place?", "+where(b.place):"")+(b.chance?` (${pc(b.chance)})`:"");
 const itemText=m=>h("button.linkish",{...hover(m.id),onclick(){open(m.id)}},ico(m.id,1,"any"),N(m.name));
-function mats(l){
+async function matsOp(op,w,i){
+  const list=$(".listbox select")?.value,l=i.onList?i.list||"":list&&lists().includes(list)?list:LST||"";
+  const r=await api("op",{char:S.char,op,spell:w.id,list:l});
+  if(r.error)return toast(errText(r.error));
+  toast(op==="mats"?t("mats_added",{x:listName(l)}):t("mats_gone"));const o=opened();await load();reopen(o);
+}
+function mats(l,w,i){
   const ok=l.every(m=>m.have>=m.need);
-  return stop(real()?(ok?"ok":"miss"):"unknown",ok?t("matsok"):t("mats"),"",table(l));
+  return stop(real()?(ok?"ok":"miss"):"unknown",ok?t("matsok"):t("mats"),"",table(l),i?S.mats.includes(w.id)?h("div.acts",null,h("span.st.ok",null,t("mats_on")),h("button.btn",{onclick(){matsOp("unmats",w,i)}},t("mats_off"))):h("div.acts",null,h("button.btn",{onclick(){matsOp("mats",w,i)}},t("mats_put"))):null);
 }
 function table(l){
   return h("table",null,h("thead",null,h("tr",null,h("th",{scope:"col"},t("m_item")),h("th",{scope:"col"},t(real()?"m_have":"m_need")),h("th",{scope:"col"},t("m_from")))),h("tbody",null,l.map(m=>h("tr",null,h("td",null,itemText(m)),h("td.n",{class:real()?(m.have>=m.need?"enough":"short"):""},(real()?nf(m.have)+" / ":"")+nf(m.need)),
@@ -467,7 +500,7 @@ const openItems=()=>S.items.filter(i=>["ready","missing","unsure"].includes(i.st
 function places(){
   const m=new Map();
   for(const i of openItems()){
-    const w=i.ways[0];if(w.dungeon||i.mat)continue;
+    const w=i.ways[0];if(i.mat||w.dungeon)continue;
     const n=w.t==="craft"||w.t==="trade"||w.t==="pvp"?t("p_other"):w.dungeon?N(w.dungeon.name):w.place?N(w.place.zone):t("p_other");
     if(!m.has(n))m.set(n,{n,d:w.dungeon,l:[]});m.get(n).l.push([i,w]);
   }
@@ -494,7 +527,7 @@ function homePage(){
   const sec=(k,go2,label)=>h("h2.sec.more",null,h("span",null,t(k)),go2?h("button.linkish",{onclick:go2},label):null);
   const out=[head];
   if(c&&S.local)out.push(h("p.notice.gap",null,t(S.local===1?"h_import1":"h_import",{n:S.local})," ",h("button.btn",{async onclick(){const r=await api("op",{char:S.char,op:"import"});if(r.error)toast(errText(r.error));await load()}},t("h_importB",{x:c.name}))));
-  out.push(sec("goals",S.items.length?()=>{LST=null;go("goals")}:null,t("h_all",{n:S.items.length})));
+  out.push(sec("goals",S.items.length?()=>go("goals",null,null):null,t("h_all",{n:S.items.length})));
   if(!S.items.length)out.push(h("p.lead",null,t("h_none")));
   else if(!now.length)out.push(h("p.lead",null,t(open.length?"h_nonow":"h_done")));
   else out.push(c?h("p.lead",null,t("h_now")):null,h("div.panel",null,h("ul",null,now.map(i=>h("li.loot.lst",{class:"g"+i.q},named(i,h("small",null,way(i))),h("span.st.note",null,S.lists.length?listName(i.list||""):""),plus(i.id,true,N(i.name)))))));
@@ -508,8 +541,8 @@ function homePage(){
   return out;
 }
 function todo(mt){
-  const reqs=new Map(),keys=new Map(),rec=[],mat=new Map(),qs=new Map();
-  for(const i of mt)if(i.state!=="owned")mat.set(i.id,{id:i.id,name:i.name,have:i.owned,need:i.need||1,zones:i.zones,vendor:0});
+  const reqs=new Map(),keys=new Map(),rec=[],mat=new Map(),qs=new Map();let more=false;
+  for(const i of mt)if(i.state!=="owned")mat.set(i.id,{id:i.id,name:i.name,have:i.owned,need:i.need||1,zones:i.zones,vendor:i.vendor||0});
   for(const i of openItems()){
     if(i.mat)continue;
     const w=i.ways[0],nm=N(i.name);
@@ -519,12 +552,12 @@ function todo(mt){
       const m=r.k==="key"?keys:reqs,id=r.k+(r.id||0),o=m.get(id);
       if(!o)m.set(id,{r,w,f:new Set([nm])});else{o.f.add(nm);if(r.n>(o.r.n||0))o.r=r}
     }
-    for(const x of w.mats||[]){const o=mat.get(x.id);if(o)o.need+=x.need;else mat.set(x.id,{...x})}
+    if(!S.mats.includes(w.id))for(const x of w.mats||[]){more=true;const o=mat.get(x.id);if(o)o.need+=x.need;else mat.set(x.id,{...x})}
     for(const q of w.quests||[])if(q.s!=="done"){const o=qs.get(q.id);if(o)o.f.add(nm);else qs.set(q.id,{q,f:new Set([nm])})}
   }
   const fr=(e,f)=>{e.append(h("p",null,t("t_for",{x:[...f].join(", ")})));return e};
   const sec=(k,l)=>l.length?[h("h2.sec",null,t(k)),h("div.panel",null,h("ol.route",null,l))]:null;
-  const ml=[...mat.values()].filter(m=>m.have<m.need);
+  const ml=more?[...mat.values()].filter(m=>m.have<m.need):[]; // the list itself already shows the rest
   if(!reqs.size&&!keys.size&&!rec.length&&!ml.length&&!qs.size)return null;
   return [
     sec("t_char",[...reqs.values()].map(o=>fr(req(o.r,o.w),o.f))),
@@ -642,7 +675,7 @@ es.onmessage=async e=>{
   if(e.data==="hello"){if(was)load();was=true;return}
   if(e.data==="here"){
     S=await api("state?"+cq());
-    if(S.here&&S.here!==wasHere&&document.activeElement?.tagName!=="INPUT"){wasHere=S.here;instKey=S.here;view="dungeons"}
+    if(S.here&&S.here!==wasHere&&document.activeElement?.tagName!=="INPUT"){wasHere=S.here;const s=snap(),was=sig();instKey=S.here;view="dungeons";step(s,was)}
     if(!S.here)wasHere="";
     await fetchView();draw();return;
   }
@@ -652,10 +685,7 @@ es.onmessage=async e=>{
     const calm=async()=>{
       const f=document.activeElement,typing=f?.tagName==="INPUT"&&!f.closest(".find"),choosing=f?.tagName==="SELECT"&&n<8,reading=tipFor&&n<2;n++;
       if(typing||choosing||reading){namesT=setTimeout(calm,1500);return}
-      const was=[...document.querySelectorAll("details")].map(d=>d.open);
-      await load();
-      const now=document.querySelectorAll("details");
-      if(now.length===was.length)now.forEach((d,k)=>{d.open=was[k]});
+      const was=opened();await load();reopen(was);
     };
     return calm();
   }

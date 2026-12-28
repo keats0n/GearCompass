@@ -128,10 +128,12 @@ def shot(name,root,m=14):
     R.clear(); r=rect(root); im=draw(root,(round(r[2]-r[0])+2*m,round(r[3]-r[1])+2*m),(r[0]-m,r[3]+m),back); im.convert('RGB').save(f'{OUT}/{name}.png')
 if LANG=='en': G.GearCompassDB.lang='en'
 LUA.execute('SlashCmdList.GEARCOMPASS("")'); W=G.GearCompassFrame; shot('goals',W)
+row=lambda t:next(k for f in W.kids.values() if f.kind=='ScrollFrame' for c in f.kids.values() for k in c.kids.values() if k.shown and k.name and k.name.text and t in k.name.text)
 LUA.execute('GearCompassSearch:SetText("sch")'); shot('search',W); LUA.execute('GearCompassSearch:SetText("")')
 ns.newList('Pre-Raid'); ns.newList('Mats Schneiderei'); ns.add(14256,True,'Mats Schneiderei'); ns.refresh()
 for b in list(W.kids.values()):
     if b.label and b.label.text in ('Alle Listen','All lists'): b.scripts.OnClick(b); shot('lists',W); b.scripts.OnClick(b)
+ns.add(14047,True,'Mats Schneiderei'); ns.add(4338,True,'Mats Schneiderei'); ns.me.cur='Mats Schneiderei'; ns.amount(14256,20); ns.refresh(); r=row('Teufelsstoff' if LANG=='de' else 'Felcloth'); r.scripts.OnClick(r); shot('edit',W); r.scripts.OnClick(r); ns.me.cur=None; ns.refresh()
 ns.openDungeon(); shot('choice',W)
 LUA.execute('N0=0; SIM.zone="x"; SIM.map=329; SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS()')
 bn=[k for k in G.UIParent.kids.values() if k.kind=='Button' and k.shown]; [shot('banner',b) for b in bn[-1:]]
@@ -153,7 +155,7 @@ LUA.execute('local l=GearCompassDB.chars; for _,c in pairs(l) do c.list={} end')
 def click(txt):
     for b in W.kids.values():
         if b.label and b.label.text==txt: b.scripts.OnClick(b)
-click('Ziele' if LANG=='de' else 'Goals'); shot('empty',W)
+click('To Get'); shot('empty',W)
 # the game still runs with the old files: no fonts, no pictures, but a hint and no error
 L2=g['lua51'].LuaRuntime(unpack_returned_tuples=True,encoding='utf-8')
 w=open(HERE+'/wowsim.lua',encoding='utf-8').read(); a='return true end\n  function m:GetFont()'; assert a in w

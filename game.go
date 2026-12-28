@@ -50,8 +50,9 @@ type Config struct {
 	Char   string `json:"char"`
 	Ops    []Op   `json:"ops"`
 
-	Specs map[string][2]string `json:"specs"` // character -> main and second specialization
-	NoLog bool                 `json:"noLog"` // do not use the combat log
+	Specs map[string][2]string `json:"specs"`          // character -> main and second specialization
+	Mats  map[string][]int     `json:"mats,omitempty"` // character -> recipes whose materials were put on a list
+	NoLog bool                 `json:"noLog"`          // do not use the combat log
 	Theme string               `json:"theme"`
 	Repo  string               `json:"repo"` // where updates come from, if the build does not say
 }
@@ -441,7 +442,7 @@ func (w *Way) short(de bool) string {
 		s = "Quest: " + n(w.Name) + at
 		open := 0
 		for _, q := range w.Quests {
-			if q.S == "open" {
+			if q.S == "open" || q.S == "log" {
 				open++
 			}
 		}
@@ -493,6 +494,12 @@ func (w *Way) short(de bool) string {
 
 // short is the same line for an item: materials name their zones, as in the app.
 func (v *ItemView) short(de bool) string {
+	if v.Mat && v.Vendor > 0 {
+		if de {
+			return "Händler"
+		}
+		return "Vendor"
+	}
 	if v.Mat && len(v.Zones) > 0 {
 		var l []string
 		for _, z := range v.Zones {

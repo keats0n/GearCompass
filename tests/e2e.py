@@ -112,6 +112,30 @@ s=get('state'); I={i['id']:i for i in s['items']}; ok(s['lists']==['BiS'] and I[
 Lm,_=client(open(sv).read()); ok(list(Lm.eval(q+'.lists').values())==['BiS'] and Lm.eval(q+'.list[13952].l')=='BiS' and Lm.eval(q+'.list[2589]') is None,'the game follows'); save(Lm); s=wait(lambda s:s['pending']==0); ok(s['pending']==0,'all changes confirmed')
 L2=Lm
 
+# ---- all materials of a recipe at once
+w=next(w for w in get('item?id=252561&char='+urllib.parse.quote(key))['ways'] if w['t']=='craft'); need={}
+for m in w['mats']: need[m['id']]=need.get(m['id'],0)+m['need']
+lst=lambda s:{i['id']:(i.get('need',0),i.get('list','')) for i in s['items']}
+before=lst(get('state')); ok(not set(need)&set(before) and op(op='newlist',list='Mats').get('ok') and op(op='mats',spell=w['id'],list='Mats').get('ok'),'materials of a recipe go to a list')
+s=get('state'); ok(s['mats']==[w['id']] and all(lst(s)[i]==(n,'Mats') for i,n in need.items()),'with their amounts')
+ok(op(op='mats',spell=w['id'],list='').get('ok') and lst(get('state'))==lst(s),'a second click adds nothing')
+w2=next(x for i in (15059,15138,18510,12640,18504,15062) for x in get(f'item?id={i}&char='+urllib.parse.quote(key))['ways'] if x['t']=='craft' and {m['id'] for m in x['mats']}&set(need)); n2={m['id']:m['need'] for m in w2['mats']}; both=set(n2)&set(need)
+ok(op(op='mats',spell=w2['id'],list='').get('ok') and all(lst(get('state'))[i]==(need[i]+n2[i],'Mats') for i in both),'two recipes add up: %d shared'%len(both))
+ok(op(op='remove',items=[min(need)]).get('ok') and w['id'] not in get('state')['mats'] and op(op='mats',spell=w['id'],list='Mats').get('ok') and w['id'] in get('state')['mats'] and all(lst(get('state'))[i][0]==need[i]+n2[i] for i in both if i!=min(need)),'only what was taken off comes back')
+Lm,nm_=client(open(sv).read()); ok(all(Lm.eval(q+f'.list[{i}].n')==(need.get(i,0)+n2.get(i,0) if i!=min(need) else need[i]) for i in need),'the game gets the amounts')
+# ---- list and amount in the game
+Lm.execute('SlashCmdList.GEARCOMPASS("")'); mat=max(both)
+rows=lambda:[k for f in Lm.globals().GearCompassFrame.kids.values() if f.kind=='ScrollFrame' for c in f.kids.values() for k in c.kids.values() if k.shown and k.id]
+r=next(k for k in rows() if k.id==mat); r.scripts.OnClick(r); E=Lm.globals().GearCompassEdit; A=Lm.globals().GearCompassAmount
+ok(E.shown and A.text==str(need[mat]+n2[mat]),'a click on a row opens list and amount')
+A.text='7'; A.scripts.OnEnterPressed(A); ok(not E.shown and Lm.eval(q+f'.list[{mat}].n')==7,'amount typed in the game')
+r=next(k for k in rows() if k.id==mat); r.scripts.OnClick(r); A.text='99'; A.scripts.OnEscapePressed(A); ok(not E.shown and Lm.eval(q+f'.list[{mat}].n')==7,'Escape keeps the old amount')
+r.scripts.OnClick(r); b=[b for b in E.rows.values() if b.name.text=='BiS'][0]; b.scripts.OnClick(b); ok(Lm.eval(q+f'.list[{mat}].l')=='BiS' and not E.shown,'moved to another list in the game')
+nm_.move(mat,'gibt es nicht'); nm_.amount(mat,-3); ok(Lm.eval(q+f'.list[{mat}].l')=='BiS' and Lm.eval(q+f'.list[{mat}].n') is None,'odd values do no harm'); nm_.amount(mat,7)
+save(Lm); s=wait(lambda s:s['pending']==0); ok(lst(s)[mat]==(7,'BiS'),'the app shows both')
+ok(op(op='unmats',spell=w2['id']).get('ok') and op(op='unmats',spell=w['id']).get('ok') and op(op='remove',items=[i for i in set(need)|set(n2) if i in lst(get('state'))]).get('ok') and op(op='dellist',list='Mats').get('ok') and lst(get('state'))==before and get('state')['mats']==[],'and all of it can be taken back')
+Lm,_=client(open(sv).read()); save(Lm); s=wait(lambda s:s['pending']==0)
+
 # ---- upgrades: the addon and the app work them out separately and must agree
 key_q=urllib.parse.quote(key)
 save(L2); time.sleep(1.4)

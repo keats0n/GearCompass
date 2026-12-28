@@ -9,8 +9,9 @@ local picked               -- instance chosen by hand on the dungeon tab
 local browse               -- the list of all dungeons, although the player is inside one
 local used                 -- height of the rows drawn
 local listBtn, menu
+local edit                 -- small window at a row: list and amount
 local function onList(e) local c = ns.me.cur; return not c or (e.l or "") == c end -- cur: nil for all, "" for the first list
-local function listName(l) return l == "" and L.goals or l end
+local listName = ns.listName
 
 -- ------------------------------------------------------------------ rows
 local function row(i)
@@ -63,15 +64,15 @@ local function row(i)
     if not self.id then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink("item:" .. self.id)
+    if self.click then GameTooltip:AddLine(ns.has(self.id) and L.editTip or L.addTip, 0.88, 0.71, 0.32) end
     GameTooltip:Show()
   end)
   r:SetScript("OnLeave", function() GameTooltip:Hide() end)
   r:SetScript("OnClick", function(self)
-    if self.click then return self.click() end
     if self.id and IsModifiedClick("CHATLINK") then
       local _, link = C_Item.GetItemInfo(self.id)
       if link then HandleModifiedItemClick(link) end
-    end
+    elseif self.click then self.click() end
   end)
   rows[i] = r
   return r
@@ -82,6 +83,7 @@ local function blank(i, h)
   r.id, r.click = nil, nil
   for _, k in ipairs({ "head", "place", "name", "info", "tag", "unit", "side" }) do r[k]:SetText("") end
   for _, k in ipairs({ "tint", "icon", "view", "edge", "sign", "rule", "del" }) do r[k]:SetShown(false) end
+  r.tag:SetTextColor(0.46, 0.88, 0.37)
   r:ClearAllPoints()
   r:SetPoint("TOPLEFT", 0, -used)
   r:SetSize(W - 40, h)
@@ -149,9 +151,11 @@ local function drawGoals()
     r.info:SetText(info and info[ns.lang()] or (rl and rl > 0 and (LEVEL .. " " .. rl) or ""))
     local e = ns.list()[id]
     r.tag:SetText(e and ns.done(id) and L.have or e and e.n and (owned[id] or 0) .. " / " .. e.n or "")
-    if hit then
+    if e and not ns.done(id) then r.tag:SetTextColor(ns.GOLD[1], ns.GOLD[2], ns.GOLD[3]) end -- green only when it is all there
+    if e then r.click = function() edit:open(r, id) end end
+    if hit and not e then
       r.click = function() ns.add(id, nil, ns.me.cur); box:SetText(""); box:ClearFocus() end
-    else
+    elseif not hit then
       right(r, -32)
       r.del:Show()
     end
@@ -219,7 +223,7 @@ local function drawDungeon()
       local up = d.gain and not d.beaten
       r.tag:SetText(up and "+" .. ns.num(d.gain) or "")
       r.unit:SetText(up and L[spec.unit] or "")
-      if not ns.has(d.id) then r.click = function() if not IsModifiedClick() then ns.add(d.id) end end end
+      r.click = function() if ns.has(d.id) then edit:open(r, d.id) elseif not IsModifiedClick() then ns.add(d.id) end end
     end
   end
   return n, #data == 0 and L.noups or ""
@@ -240,6 +244,7 @@ function ns.refresh()
   local n, msg
   if goals then n, msg = drawGoals() else n, msg = drawDungeon() end
   for i = n + 1, #rows do rows[i]:Hide() end
+  if edit.id and not (edit.row.id == edit.id and edit.row:IsShown() and ns.has(edit.id)) then edit:close() end
   content:SetHeight(math.max(1, used))
   scroll:to(scroll.at)
   hint:SetText(msg)
@@ -310,7 +315,9 @@ local function buildScroll()
   -- the client works out the length of a scroll frame a moment later, so it is worked out here
   function scroll:to(y)
     local range = math.max(0, (used or 0) - view)
-    self.at = math.min(math.max(0, y), range)
+    local to = math.min(math.max(0, y), range)
+    if to ~= self.at then edit:close() end
+    self.at = to
     self:SetVerticalScroll(self.at)
     bar:SetShown(range > 0)
     if range > 0 then
@@ -335,6 +342,114 @@ local function buildScroll()
   local function stop(self) self:SetScript("OnUpdate", nil) end
   thumb:SetScript("OnDragStop", stop)
   thumb:SetScript("OnHide", stop)
+end
+
+-- a line of a menu: a name, and a number at the end
+local function menuRow(parent, i, top)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(216, 26)
+  b:SetPoint("TOPLEFT", 2, -top - (i - 1) * 26)
+  b.name = ns.text(b, "bold")
+  b.name:SetPoint("LEFT", 8, 0)
+  b.name:SetPoint("RIGHT", -40, 0)
+  b.num = ns.text(b, "small", "RIGHT")
+  b.num:SetPoint("RIGHT", -8, 0)
+  local hl = ns.flat(b, "HIGHLIGHT", 0, 1, 0.85, 0.5, 0.14)
+  hl:SetAllPoints()
+  parent.rows[i] = b
+  return b
+end
+
+-- opens at a row: how many, and which list
+local function buildEdit()
+  edit = CreateFrame("Frame", "GearCompassEdit", win)
+  edit:SetFrameLevel(win:GetFrameLevel() + 40)
+  edit:SetClampedToScreen(true)
+  edit:EnableMouse(true)
+  edit:Hide()
+  local bg = ns.flat(edit, "BACKGROUND", 0, 0.06, 0.045, 0.03)
+  bg:SetAllPoints()
+  ns.line(edit, 0.79, 0.59, 0.24, 1)
+  edit.rows = {}
+  local num = CreateFrame("Frame", nil, edit)
+  num:SetPoint("TOPLEFT", 2, -2)
+  num:SetSize(216, 36)
+  num.label = ns.text(num, "small")
+  num.label:SetPoint("LEFT", 8, 0)
+  local plus = ns.button(num, 26, 26, "dark")
+  plus:SetPoint("RIGHT", -6, 0)
+  plus.label:SetText("+")
+  local field = CreateFrame("Frame", nil, num)
+  field:SetSize(62, 26)
+  field:SetPoint("RIGHT", plus, "LEFT", -4, 0)
+  local fill = ns.flat(field, "BACKGROUND", 1, 0.045, 0.035, 0.025)
+  fill:SetAllPoints()
+  ns.line(field, 0.55, 0.41, 0.18, 1)
+  local inp = CreateFrame("EditBox", "GearCompassAmount", field)
+  inp:SetPoint("TOPLEFT", 6, 0)
+  inp:SetPoint("BOTTOMRIGHT", -6, 0)
+  inp:SetFontObject("GearCompassText")
+  inp:SetAutoFocus(false)
+  inp:SetNumeric(true)
+  inp:SetMaxLetters(5)
+  local minus = ns.button(num, 26, 26, "dark")
+  minus:SetPoint("RIGHT", field, "LEFT", -4, 0)
+  minus.label:SetText("-")
+  local function set(n)
+    if not edit.id then return end
+    ns.amount(edit.id, n)
+    local e = ns.list()[edit.id]
+    inp:SetText(tostring(e and e.n or 0))
+  end
+  local function typed() return tonumber(inp:GetText()) or 0 end
+  plus:SetScript("OnClick", function() set(typed() + (IsShiftKeyDown() and 10 or 1)) end)
+  minus:SetScript("OnClick", function() set(typed() - (IsShiftKeyDown() and 10 or 1)) end)
+  inp:SetScript("OnEnterPressed", function(self) edit:close(); self:ClearFocus() end)
+  inp:SetScript("OnEscapePressed", function(self) edit:close(true); self:ClearFocus() end)
+  inp:SetScript("OnEditFocusLost", function() if edit.id then set(typed()) end end)
+  local head = ns.text(edit, "small")
+  function edit:close(drop) -- what was typed counts, unless Escape was pressed
+    local id, n = self.id, typed()
+    self.id, self.row = nil, nil
+    self:Hide()
+    if id and not drop and num:IsShown() then ns.amount(id, n) end
+  end
+  function edit:open(r, id)
+    if self.id == id then return self:close() end
+    self:close()
+    menu:Hide()
+    self.id, self.row = id, r
+    local e, item = ns.list()[id], ns.entry(id)
+    local many = item ~= nil and item.slot == 0
+    num:SetShown(many)
+    num.label:SetText(L.amount)
+    inp:SetText(tostring(e.n or 0))
+    local top = many and 38 or 2
+    head:ClearAllPoints()
+    head:SetPoint("TOPLEFT", 10, -top - 4)
+    head:SetText(L.onlist)
+    top = top + 22
+    local l = { "" }
+    for _, x in ipairs(ns.lists()) do l[#l + 1] = x end
+    for i = 1, math.max(#l, #self.rows) do
+      local b = self.rows[i] or menuRow(self, i, 0)
+      b:SetShown(l[i] ~= nil)
+      if l[i] then
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 2, -top - (i - 1) * 26)
+        local here = (e.l or "") == l[i]
+        b.name:SetText(listName(l[i]))
+        local c = here and ns.GOLD or ns.TEXT
+        b.name:SetTextColor(c[1], c[2], c[3])
+        b:SetScript("OnClick", function() edit:close(); ns.move(id, l[i]) end)
+      end
+    end
+    self:SetSize(220, top + #l * 26 + 4)
+    self:ClearAllPoints()
+    self:SetPoint("TOPRIGHT", r, "BOTTOMRIGHT", -4, 2)
+    self:Show()
+  end
+  win:SetScript("OnHide", function() edit:close(); menu:Hide() end)
 end
 
 local function buildTab(x)
@@ -394,8 +509,8 @@ local function build()
   close:SetScript("OnClick", function() win:Hide() end)
 
   tabGoals, tabDungeon = buildTab(14), buildTab(146)
-  tabGoals:SetScript("OnClick", function() tab = "goals"; scroll:to(0); ns.refresh() end)
-  tabDungeon:SetScript("OnClick", function() tab = "dungeon"; scroll:to(0); ns.refresh() end)
+  tabGoals:SetScript("OnClick", function() edit:close(); tab = "goals"; scroll:to(0); ns.refresh() end)
+  tabDungeon:SetScript("OnClick", function() edit:close(); tab = "dungeon"; scroll:to(0); ns.refresh() end)
 
   backBtn = ns.button(win, 150, 26, "dark")
   backBtn:SetPoint("TOPLEFT", 14, -154)
@@ -459,23 +574,11 @@ local function build()
     if l then self:SetText(""); self:ClearFocus(); choose(l) elseif self:GetText() ~= "" then ns.print(L.badlist) end
   end)
   local function open()
+    edit:close()
     local l = { false, "" }
     for _, x in ipairs(ns.lists()) do l[#l + 1] = x end
     for i = 1, math.max(#l, #menu.rows) do
-      local b = menu.rows[i]
-      if not b then
-        b = CreateFrame("Button", nil, menu)
-        b:SetSize(216, 26)
-        b:SetPoint("TOPLEFT", 2, -2 - (i - 1) * 26)
-        b.name = ns.text(b, "bold")
-        b.name:SetPoint("LEFT", 8, 0)
-        b.name:SetPoint("RIGHT", -40, 0)
-        b.num = ns.text(b, "small", "RIGHT")
-        b.num:SetPoint("RIGHT", -8, 0)
-        local hl = ns.flat(b, "HIGHLIGHT", 0, 1, 0.85, 0.5, 0.14)
-        hl:SetAllPoints()
-        menu.rows[i] = b
-      end
+      local b = menu.rows[i] or menuRow(menu, i, 2)
       b:SetShown(l[i] ~= nil)
       if l[i] ~= nil then
         local k = l[i] or nil
@@ -494,6 +597,7 @@ local function build()
   end
   listBtn:SetScript("OnClick", function() if menu:IsShown() then menu:Hide() else open() end end)
 
+  buildEdit()
   buildScroll()
   hint = ns.text(win, "text", "CENTER")
   hint:SetWordWrap(true)

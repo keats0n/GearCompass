@@ -77,6 +77,12 @@ func TestHonest(t *testing.T) {
 	if v := d.view(c, 14256); v.short(true) != "Teufelswald, Azshara" {
 		t.Error(v.short(true))
 	}
+	for k := range d.g.Materials { // no material with a known place may stand under "source unknown"
+		v := d.view(c, atoi(k))
+		if v.State == "unknown" && (len(v.Zones) > 0 || v.Vendor > 0 || v.How != "") {
+			t.Errorf("%s: %s", k, v.State)
+		}
+	}
 	if v := d.view(c, 12562); v.Mat { // a quest item is no material
 		t.Error("quest item")
 	}

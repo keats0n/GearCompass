@@ -6,11 +6,11 @@ local T = {
     title = "GearCompass", search = "Search, or shift-click an item",
     empty = "Your list is empty. Type an item name above, or Ctrl+Alt+click an item anywhere in the game.",
     sync = "Sync with app", syncTip = "Reloads the interface. WoW only writes addon data to disk on a reload or logout, so this is what sends your list to the PC app and fetches changes from it.",
-    added = "%s is on your list.", exists = "%s is already on your list.", removed = "%s removed from your list.",
+    added = "%s is on your list.", exists = "%s is already on “%s”.", removed = "%s removed from your list.",
     wanted = "On your GearCompass list", noresult = "No item found.", add = "Add", have = "owned",
     openprof = "Open your profession windows once so the app knows your recipes.",
     here = "On your list and found here: %d", noapp = "The PC app has not sent details yet. Click “%s”.",
-    remove = "Click: remove from list", combat = "Not possible in combat.",
+    amount = "Amount", onlist = "List", editTip = "Click: change list or amount", addTip = "Click: put on your list", moved = "%s is now on “%s”.", combat = "Not possible in combat.",
     help = "/gc – open list   /gc add <item>   /gc sync   /gc lang de|en",
     minimap = "Click: open or close GearCompass",
     goals = "To Get", all = "All lists", newlist = "New list, then Enter", dungeon = "Dungeon", upgrades = "%d upgrades in %s", oneIn = "1 upgrade in %s", showall = "Click to see all of them",
@@ -29,11 +29,11 @@ local T = {
     title = "GearCompass", search = "Item suchen oder Umschalt-Klick",
     empty = "Deine Liste ist leer. Tippe oben einen Itemnamen ein oder klicke irgendwo im Spiel mit Strg+Alt auf ein Item.",
     sync = "Mit App abgleichen", syncTip = "Lädt das Interface neu. WoW schreibt Addon-Daten nur beim Neuladen oder Ausloggen auf die Festplatte. So gelangt deine Liste in die PC-App, und Änderungen aus der App kommen ins Spiel.",
-    added = "%s steht jetzt auf deiner Liste.", exists = "%s steht schon auf deiner Liste.", removed = "%s wurde von der Liste entfernt.",
+    added = "%s steht jetzt auf deiner Liste.", exists = "%s steht schon auf „%s“.", removed = "%s wurde von der Liste entfernt.",
     wanted = "Auf deiner GearCompass-Liste", noresult = "Kein Item gefunden.", add = "Hinzufügen", have = "hast du",
     openprof = "Öffne einmal deine Berufsfenster, damit die App deine Rezepte kennt.",
     here = "Von deiner Liste gibt es hier: %d", noapp = "Die PC-App hat noch keine Details geschickt. Klicke auf „%s“.",
-    remove = "Klick: von der Liste entfernen", combat = "Im Kampf nicht möglich.",
+    amount = "Menge", onlist = "Liste", editTip = "Klick: Liste oder Menge ändern", addTip = "Klick: auf deine Liste setzen", moved = "%s steht jetzt auf „%s“.", combat = "Im Kampf nicht möglich.",
     help = "/gc – Liste öffnen   /gc add <Item>   /gc sync   /gc lang de|en",
     minimap = "Klick: GearCompass öffnen oder schließen",
     goals = "To Get", all = "Alle Listen", newlist = "Neue Liste, dann Enter", dungeon = "Dungeon", upgrades = "%d Upgrades in %s", oneIn = "1 Upgrade in %s", showall = "Klick: alle anzeigen",
@@ -156,6 +156,29 @@ function ns.newList(name)
   return name
 end
 
+function ns.listName(l) return (l or "") == "" and L.goals or l end
+
+-- to another list; "" is the first one
+function ns.move(id, list)
+  local e = ns.me and ns.me.list[id]
+  if not e or (e.l or "") == list or list ~= "" and not known(list) then return end
+  e.l = list ~= "" and list or nil
+  ns.dirty = true
+  local name, q = ns.item(id)
+  ns.print(L.moved:format(ns.color(q) .. name .. "|r", ns.listName(list)))
+  if ns.refresh then ns.refresh() end
+end
+
+-- how many are wanted; 0 or nothing means just the item
+function ns.amount(id, n)
+  local e = ns.me and ns.me.list[id]
+  n = math.min(99999, math.max(0, math.floor(tonumber(n) or 0)))
+  if not e or (e.n or 0) == n then return end
+  e.n = n > 0 and n or nil
+  ns.dirty = true
+  if ns.refresh then ns.refresh() end
+end
+
 -- enough of it in bags, bank or on the character
 function ns.done(id)
   local e = ns.me.list[id]
@@ -167,7 +190,7 @@ function ns.add(id, quiet, list)
   local name, q = ns.item(id)
   local text = ns.color(q) .. name .. "|r"
   if ns.me.list[id] then
-    if not quiet then ns.print(L.exists:format(text)) end
+    if not quiet then ns.print(L.exists:format(text, ns.listName(ns.me.list[id].l))) end
     return
   end
   ns.me.list[id] = { t = GetServerTime(), l = list and known(list) and list or nil }

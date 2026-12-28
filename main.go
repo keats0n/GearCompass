@@ -303,8 +303,9 @@ func (a *App) state(key string) map[string]any {
 	})
 	items := []*ItemView{}
 	cur, lists := "", []string{}
+	on := a.cfg.Local.List
 	if c != nil {
-		cur = c.Key
+		cur, on = c.Key, c.List
 		for _, id := range sortedKeys(c.List) {
 			items = append(items, a.db.view(c, id))
 		}
@@ -317,10 +318,39 @@ func (a *App) state(key string) map[string]any {
 			items = append(items, v)
 		}
 	}
-	return map[string]any{"version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
+	return map[string]any{"version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
 		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
+}
+
+// matsOn lists the recipes whose materials are all on a list because the player put them there from the recipe.
+func (a *App) matsOn(key string, list map[int]Entry) []int {
+	out := []int{}
+	for _, sp := range a.cfg.Mats[key] {
+		all := a.db.recipes[sp] != nil
+		for id := range a.db.matsOf(sp) {
+			_, on := list[id]
+			all = all && on
+		}
+		if all {
+			out = append(out, sp)
+		}
+	}
+	return out
+}
+
+// matsOf adds up what a recipe takes.
+func (d *DB) matsOf(sp int) map[int]int {
+	m := map[int]int{}
+	if r := d.recipes[sp]; r != nil {
+		for _, x := range r.mats {
+			if len(x) == 2 {
+				m[x[0]] += x[1]
+			}
+		}
+	}
+	return m
 }
 
 func (a *App) routes(port string) http.Handler {
@@ -572,6 +602,7 @@ func (a *App) routes(port string) http.Handler {
 		List   string  `json:"list"`
 		N      int     `json:"n"`
 		To     string  `json:"to"`
+		Spell  int     `json:"spell"`
 		WowDir *string `json:"wowDir"`
 		Lang   string  `json:"lang"`
 
@@ -643,6 +674,36 @@ func (a *App) routes(port string) http.Handler {
 				}
 				do(o)
 			}
+		case "mats", "unmats": // everything a recipe takes, with the amounts; several recipes add up
+			m, key := a.db.matsOf(b.Spell), b.Char
+			if len(m) == 0 {
+				return fmt.Errorf("op")
+			}
+			if local {
+				key = localKey
+			}
+			if a.cfg.Mats == nil {
+				a.cfg.Mats = map[string][]int{}
+			}
+			at := slices.Index(a.cfg.Mats[key], b.Spell)
+			for _, id := range sortedKeys(m) {
+				e, on := c.List[id]
+				switch {
+				case b.Op == "mats" && !on:
+					do(Op{Op: "add", Item: id, List: b.List, N: m[id]})
+				case b.Op == "mats" && at < 0: // for another recipe already
+					do(Op{Op: "add", Item: id, List: e.L, N: min(99999, e.N+m[id])})
+				case b.Op == "unmats" && at >= 0 && on && e.N > m[id]:
+					do(Op{Op: "add", Item: id, List: e.L, N: e.N - m[id]})
+				case b.Op == "unmats" && at >= 0 && on && e.N > 0:
+					do(Op{Op: "remove", Item: id})
+				}
+			}
+			if b.Op == "mats" && at < 0 {
+				a.cfg.Mats[key] = append(a.cfg.Mats[key], b.Spell)
+			} else if b.Op == "unmats" && at >= 0 {
+				a.cfg.Mats[key] = slices.Delete(a.cfg.Mats[key], at, at+1)
+			}
 		case "newlist", "rename":
 			name := b.List
 			if b.Op == "rename" {
@@ -677,6 +738,12 @@ func (a *App) routes(port string) http.Handler {
 					do(Op{Op: "add", Item: id, List: a.cfg.Local.List[id].L, N: a.cfg.Local.List[id].N})
 				}
 			}
+			for _, sp := range a.cfg.Mats[localKey] {
+				if !slices.Contains(a.cfg.Mats[b.Char], sp) {
+					a.cfg.Mats[b.Char] = append(a.cfg.Mats[b.Char], sp)
+				}
+			}
+			delete(a.cfg.Mats, localKey)
 			a.cfg.Local = Local{}
 		default:
 			return fmt.Errorf("op")

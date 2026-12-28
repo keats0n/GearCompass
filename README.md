@@ -20,6 +20,7 @@ Neue Itemdaten holt sie ohne Klick. Fehlende deutsche Namen lädt sie von Wowhea
 - `/gc` öffnet das Fenster mit deinen Listen („To Get“) und „Dungeon“. Der Knopf an der Minikarte tut dasselbe.
 - Beim Betreten eines Dungeons oder Raids zeigt ein Hinweis die besten Upgrades.
 - Strg+Alt+Klick auf ein Item setzt es auf deine Liste.
+- Klick auf ein Item im Fenster: andere Liste wählen, bei Mats auch die Menge.
 - `/gc add <Name, ID oder Link>`, `/gc sync`, `/gc lang de` oder `en`
 
 WoW schreibt Addon-Daten nur bei `/reload` oder beim Ausloggen auf die Festplatte. Deshalb lädt „Mit App abgleichen“ das Interface neu. Was die App daraus berechnet, zum Beispiel deine Upgrades je Dungeon, kommt oft erst beim nächsten Abgleich ins Spiel.

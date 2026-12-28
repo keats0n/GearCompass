@@ -35,7 +35,7 @@ local function widget(kind, parent)
   function m:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
   function m:AddMessage(t) log[#log + 1] = t end
   function m:AddLine(t) assert(type(t) == "string"); log[#log + 1] = "TIP " .. t end
-  for _, n in ipairs({ "SetFontObject","SetTextColor","SetShadowColor","SetShadowOffset","CopyFontObject","SetVertexColor","SetAlpha","EnableMouseWheel","SetSize","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetWidth","SetHeight","SetFrameLevel","SetTexCoord","SetHighlightTexture","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled" }) do if not m[n] then m[n] = function(self, ...) self.set[n] = { ... }; if n == "SetText" then return end end end end
+  for _, n in ipairs({ "SetFontObject","SetTextColor","SetShadowColor","SetShadowOffset","CopyFontObject","SetVertexColor","SetAlpha","EnableMouseWheel","SetSize","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetWidth","SetHeight","SetFrameLevel","SetTexCoord","SetHighlightTexture","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled","SetNumeric" }) do if not m[n] then m[n] = function(self, ...) self.set[n] = { ... }; if n == "SetText" then return end end end end
   return setmetatable(w, { __index = function(_, k) local f = m[k]; if not f and k:match("^%u") then error("widget method missing: " .. k) end; return f end })
 end
 SIM_EVENTS, SIM_TIMERS, SIM_HOOKS = {}, {}, {}
@@ -51,6 +51,7 @@ function hooksecurefunc(n, f) SIM_HOOKS[n] = SIM_HOOKS[n] or {}; table.insert(SI
 function HandleModifiedItemClick(l) for _, f in ipairs(SIM_HOOKS.HandleModifiedItemClick or {}) do f(l) end end
 function IsControlKeyDown() return SIM.mod end
 IsAltKeyDown = IsControlKeyDown
+function IsShiftKeyDown() return SIM.shift end
 function IsModifiedClick() return false end
 function InCombatLockdown() return false end
 function issecretvalue(v) return v == "SECRET" end
