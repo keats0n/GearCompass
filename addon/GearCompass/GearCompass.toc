@@ -2,9 +2,9 @@
 ## Title: GearCompass
 ## Notes: Gear goals and upgrades per dungeon. Works with the companion app on your PC.
 ## Notes-deDE: Itemziele und Upgrades je Dungeon. Arbeitet mit der Begleit-App am PC zusammen.
-## Version: 1.4.0
+## Version: 1.5.0
 ## SavedVariables: GearCompassDB
-## IconTexture: Interface\Icons\INV_Misc_Map_01
+## IconTexture: Interface\AddOns\GearCompass\media\logo
 ## AddonCompartmentFunc: GearCompass_OnCompartmentClick
 
 ItemIndex.lua
@@ -12,5 +12,6 @@ Talents.lua
 Data.lua
 AppData.lua
 Core.lua
+Look.lua
 Upgrades.lua
 UI.lua

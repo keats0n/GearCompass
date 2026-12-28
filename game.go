@@ -124,7 +124,7 @@ func addonInstalled(wow string) bool {
 // installAddon only ever touches its own folder. AppData.lua holds unsent changes and is kept.
 // restart is true if the game has to be started again: it reads the list of an addon's files only then.
 func installAddon(wow string, index []byte) (restart bool, err error) {
-	dst := addonDir(wow)
+	dst, fresh := addonDir(wow), false
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return false, err
 	}
@@ -132,10 +132,13 @@ func installAddon(wow string, index []byte) (restart bool, err error) {
 		return false, err
 	}
 	err = fs.WalkDir(addonFiles, "addon/GearCompass", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
+		if err != nil {
 			return err
 		}
-		to := filepath.Join(dst, e.Name())
+		to := filepath.Join(dst, filepath.FromSlash(strings.TrimPrefix(p, "addon/GearCompass")))
+		if e.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
 		if e.Name() == "AppData.lua" || e.Name() == "Data.lua" {
 			if _, err := os.Stat(to); err == nil {
 				return nil
@@ -149,9 +152,12 @@ func installAddon(wow string, index []byte) (restart bool, err error) {
 			old, _ := os.ReadFile(to)
 			restart = tocFiles(old) != tocFiles(b)
 		}
+		if _, err := os.Stat(to); err != nil {
+			fresh = true
+		}
 		return writeIfNew(to, b)
 	})
-	return
+	return restart || fresh, err
 }
 
 func tocFiles(b []byte) string {

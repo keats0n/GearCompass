@@ -151,20 +151,26 @@ end
 
 local function done(id) return try(C_QuestLog.IsQuestFlaggedCompleted, id) == true end
 
--- rows for the window: { head = text } or { id, gain, over, beaten, chance }
+-- name of the place; a dungeon with several wings is named without them
+function ns.place(list)
+  local n = list[1][ns.lang()]
+  return #list == 1 and n or (n:gsub("%s*[%-%(].*$", ""))
+end
+
+-- rows for the window: { head = text, kind, wing } or { id, gain, over, beaten, chance }
 function ns.lootRows(list)
   local rows, total, top = {}, 0, {}
   local lang, seen = ns.lang(), {}
   local side = UnitFactionGroup("player") == "Alliance" and 1 or 2
   local bit = 2 ^ ((ns.me.class or 1) - 1)
-  local function add(head, ids, step, chances)
+  local function add(head, ids, step, chances, kind, wing)
     local part = {}
     for i = 1, #ids, step do
       local id = ids[i]
       local g, over, beaten = ns.gain(id)
       local goal = ns.has(id) and (ns.me.count and ns.me.count[id] or 0) == 0
       if g or goal then
-        part[#part + 1] = { id = id, gain = g, over = over, beaten = beaten, goal = goal, chance = chances and ids[i + 1] or 0, from = head }
+        part[#part + 1] = { id = id, gain = g, over = over, beaten = beaten, goal = goal, chance = chances and ids[i + 1] or 0, from = wing and head .. ", " .. wing or head }
         if g and not beaten and not seen[id] then total = total + 1; top[#top + 1] = part[#part] end
         seen[id] = true
       end
@@ -175,21 +181,21 @@ function ns.lootRows(list)
         if x ~= y then return x > y end
         return a.id < b.id
       end)
-      rows[#rows + 1] = { head = head }
+      rows[#rows + 1] = { head = head, kind = kind, wing = wing }
       for _, p in ipairs(part) do rows[#rows + 1] = p end
     end
   end
   for _, i in ipairs(list) do
-    local pre = #list > 1 and i[lang] .. ": " or ""
+    local wing = #list > 1 and (i[lang]:match("%((.-)%)") or i[lang]:match(" %- (.+)$") or i[lang]) or nil
     for _, b in ipairs(i.b) do
-      add(pre .. (b.k == "trash" and L.trash or b.k == "shared" and L.shared or b[lang]), b, 2, true)
+      add(b.k == "trash" and L.trash or b.k == "shared" and L.shared or b[lang], b, 2, true, b.k, wing)
     end
   end
   if list[1] then
     for _, q in ipairs(list[1].q) do
       local class = q.cl == 0 or q.cl % (bit * 2) >= bit
       if class and (q.side == 0 or q.side == side) and q.min <= UnitLevel("player") and (q.rep or not done(q.id)) then
-        add(L.quest:format(q[lang]), q, 1)
+        add(L.quest:format(q[lang]), q, 1, nil, "quest")
       end
     end
   end
@@ -212,41 +218,78 @@ local function startLog()
   end
 end
 
+-- the hint on entering: one line per item, so nothing can run out of the box
 local banner
+local function buildBanner()
+  banner = CreateFrame("Button", nil, UIParent)
+  banner:SetSize(400, 100)
+  banner:SetPoint("TOP", 0, -130)
+  banner:SetFrameStrata("HIGH")
+  local base = ns.flat(banner, "BACKGROUND", 0, 0.05, 0.04, 0.03, 0.96)
+  base:SetAllPoints()
+  banner.bg = ns.pic(banner, nil, "BACKGROUND", 1)
+  banner.bg:SetAllPoints()
+  banner.bg:SetTexCoord(0, 0.8, 0, 1)
+  local dim = ns.flat(banner, "BACKGROUND", 2, 0.03, 0.02, 0.015, 0.45)
+  dim:SetAllPoints()
+  ns.frame(banner, 24)
+  banner.title = ns.text(banner, "head")
+  banner.title:SetPoint("TOPLEFT", 14, -12)
+  banner.title:SetPoint("TOPRIGHT", -44, -12)
+  local close = ns.closeButton(banner, 18)
+  close:SetPoint("TOPRIGHT", -20, -12)
+  close:SetScript("OnClick", function() banner:Hide() end)
+  banner.rows = {}
+  for i = 1, 3 do
+    local f = CreateFrame("Frame", nil, banner)
+    f:SetSize(376, 36)
+    f:SetPoint("TOPLEFT", 12, 2 - i * 38)
+    f.icon = ns.icon(f, 32)
+    f.icon.edge:SetPoint("LEFT", 2, 0)
+    f.gain = ns.text(f, "gain", "RIGHT")
+    f.gain:SetPoint("TOPRIGHT", -4, -2)
+    f.name = ns.text(f, "bold")
+    f.name:SetPoint("TOPLEFT", 42, -2)
+    f.name:SetPoint("TOPRIGHT", f.gain, "TOPLEFT", -8, 0)
+    f.from = ns.text(f, "small")
+    f.from:SetPoint("BOTTOMLEFT", 42, 2)
+    f.unit = ns.text(f, "small", "RIGHT")
+    f.unit:SetPoint("BOTTOMRIGHT", -4, 2)
+    f.from:SetPoint("BOTTOMRIGHT", f.unit, "BOTTOMLEFT", -8, 0)
+    banner.rows[i] = f
+  end
+  banner.foot = ns.text(banner, "small", "CENTER")
+  banner.foot:SetPoint("BOTTOM", 0, 10)
+  banner:SetScript("OnClick", function(self) self:Hide(); ns.openDungeon() end)
+end
+
 local function showBanner(list, total, top)
-  if not banner then
-    banner = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
-    banner:SetSize(360, 96)
-    banner:SetPoint("TOP", 0, -140)
-    banner:SetFrameStrata("HIGH")
-    banner.bg = banner:CreateTexture(nil, "BACKGROUND")
-    banner.bg:SetAllPoints()
-    banner.bg:SetColorTexture(0.07, 0.10, 0.13, 0.94)
-    banner.line = banner:CreateTexture(nil, "ARTWORK")
-    banner.line:SetColorTexture(0.88, 0.71, 0.32, 1)
-    banner.line:SetSize(3, 96)
-    banner.line:SetPoint("LEFT")
-    banner.title = banner:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    banner.title:SetPoint("TOPLEFT", 14, -9)
-    banner.text = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    banner.text:SetPoint("TOPLEFT", 14, -29)
-    banner.text:SetWidth(334)
-    banner.text:SetJustifyH("LEFT")
-    banner:SetScript("OnClick", function(self) self:Hide(); ns.openDungeon() end)
+  if not banner then buildBanner() end
+  banner.bg:SetTexture("Interface\\AddOns\\GearCompass\\media\\" .. ns.scene(list[1].map) .. ".tga")
+  banner.title:SetText((total == 1 and L.oneIn or L.upgrades):format(total == 1 and ns.place(list) or total, ns.place(list)))
+  local n = math.min(3, #top)
+  for i, f in ipairs(banner.rows) do
+    f:SetShown(i <= n)
+    if i <= n then
+      local name, q = ns.item(top[i].id)
+      f.icon:set(top[i].id, q)
+      f.name:SetText(name)
+      f.name:SetTextColor(ns.tone(q))
+      f.gain:SetText("+" .. ns.num(top[i].gain))
+      f.unit:SetText(ns.unit())
+      f.from:SetText(top[i].from)
+    end
   end
-  local lang = ns.lang()
-  banner.title:SetText(L.upgrades:format(total, list[1][lang]))
-  local t = {}
-  for i = 1, math.min(3, #top) do
-    local name, q = ns.item(top[i].id)
-    t[i] = ns.color(q) .. name .. "|r  +" .. top[i].gain .. "  " .. top[i].from
-  end
-  t[#t + 1] = "|cff9db0bd" .. L.showall .. "|r"
-  banner.text:SetText(table.concat(t, "\n"))
+  banner.foot:SetText(L.showall)
+  banner:SetHeight(36 + n * 38 + 28)
   banner:Show()
   local mark = {}
   banner.mark = mark
-  C_Timer.After(15, function() if banner.mark == mark then banner:Hide() end end)
+  local function away()
+    if banner.mark ~= mark or not banner:IsShown() then return end
+    if banner:IsMouseOver() then C_Timer.After(2, away) else banner:Hide() end
+  end
+  C_Timer.After(15, away)
 end
 
 function ns.entered(map)

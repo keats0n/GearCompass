@@ -1,44 +1,60 @@
 local _, ns = ...
 local L = ns.L
-local ROW, W, H = 36, 460, 540
-local win, box, content, scroll, status, syncBtn, hint, tabGoals, tabDungeon, specBtn, sub
+local W, H = 480, 620
+local win, hero, box, content, scroll, bar, thumb, status, syncBtn, hint, tabGoals, tabDungeon, specBtn, backBtn
 local rows = {}
 local results              -- hits of the search box
 local tab = "goals"
 local picked               -- instance chosen by hand on the dungeon tab
+local browse               -- the list of all dungeons, although the player is inside one
+local used                 -- height of the rows drawn
 
+-- ------------------------------------------------------------------ rows
 local function row(i)
   if rows[i] then return rows[i] end
   local r = CreateFrame("Button", nil, content)
-  r:SetSize(W - 50, ROW)
-  r:SetPoint("TOPLEFT", 0, -(i - 1) * ROW)
-  r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+  r.tint = ns.pic(r, "fade", "BACKGROUND", 1)
+  r.tint:SetPoint("TOPLEFT", 0, -1)
+  r.tint:SetPoint("BOTTOMRIGHT", 0, 1)
+  r.hl = ns.pic(r, "fade", "HIGHLIGHT")
   r.hl:SetAllPoints()
-  r.hl:SetColorTexture(1, 1, 1, 0.06)
-  r.icon = r:CreateTexture(nil, "ARTWORK")
-  r.icon:SetSize(28, 28)
-  r.icon:SetPoint("LEFT", 4, 0)
-  r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  r.head = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  r.head:SetPoint("BOTTOMLEFT", 4, 5)
-  r.head:SetPoint("RIGHT", -4, 0)
-  r.head:SetJustifyH("LEFT")
-  r.head:SetWordWrap(false)
-  r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  r.name:SetPoint("TOPLEFT", 40, -4)
-  r.name:SetPoint("RIGHT", -96, 0)
-  r.name:SetJustifyH("LEFT")
-  r.name:SetWordWrap(false)
-  r.info = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  r.info:SetPoint("TOPLEFT", 40, -20)
-  r.info:SetPoint("RIGHT", -34, 0)
-  r.info:SetJustifyH("LEFT")
-  r.info:SetWordWrap(false)
-  r.tag = r:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
-  r.tag:SetPoint("TOPRIGHT", -34, -5)
-  r.del = CreateFrame("Button", nil, r, "UIPanelCloseButton")
-  r.del:SetSize(22, 22)
-  r.del:SetPoint("RIGHT", -4, 0)
+  r.hl:SetVertexColor(1, 0.85, 0.5, 0.16)
+  r.icon = ns.icon(r, 34)
+  r.icon.edge:SetPoint("LEFT", 5, 0)
+  r.view = ns.pic(r, nil, "ARTWORK", 1)       -- landscape of a dungeon
+  r.view:SetSize(72, 30)
+  r.view:SetPoint("LEFT", 5, 0)
+  r.view:SetTexCoord(0.5, 0.95, 0.08, 0.86)
+  r.edge = ns.flat(r, "ARTWORK", 0, 0.66, 0.48, 0.19)
+  r.edge:SetPoint("TOPLEFT", r.view, -1, 1)
+  r.edge:SetPoint("BOTTOMRIGHT", r.view, 1, -1)
+  r.sign = ns.pic(r, "signs", "ARTWORK")
+  r.sign:SetSize(16, 16)
+  r.sign:SetPoint("BOTTOMLEFT", 4, 6)
+  r.sign:SetVertexColor(ns.GOLD[1], ns.GOLD[2], ns.GOLD[3])
+  r.rule = ns.pic(r, "fade", "ARTWORK")
+  r.rule:SetPoint("BOTTOMLEFT", 4, 1)
+  r.rule:SetPoint("BOTTOMRIGHT", 0, 1)
+  r.rule:SetHeight(1)
+  r.rule:SetVertexColor(0.79, 0.59, 0.24, 0.8)
+  r.side = ns.text(r, "small", "RIGHT")
+  r.side:SetPoint("BOTTOMRIGHT", -8, 6)
+  r.head = ns.text(r, "head")
+  r.head:SetPoint("BOTTOMLEFT", 26, 5)
+  r.head:SetPoint("BOTTOMRIGHT", r.side, "BOTTOMLEFT", -8, -1)
+  r.place = ns.text(r, "bold")
+  r.place:SetPoint("LEFT", 88, 0)
+  r.place:SetPoint("RIGHT", -60, 0)
+  r.tag = ns.text(r, "gain", "RIGHT")
+  r.unit = ns.text(r, "small", "RIGHT")
+  r.name = ns.text(r, "bold")
+  r.name:SetPoint("TOPLEFT", 48, -5)
+  r.name:SetPoint("TOPRIGHT", r.tag, "TOPLEFT", -8, 0)
+  r.info = ns.text(r, "small")
+  r.info:SetPoint("BOTTOMLEFT", 48, 5)
+  r.info:SetPoint("BOTTOMRIGHT", r.unit, "BOTTOMLEFT", -8, 0)
+  r.del = ns.closeButton(r, 18)
+  r.del:SetPoint("RIGHT", -6, 0)
   r.del:SetScript("OnClick", function() ns.remove(r.id) end)
   r:SetScript("OnEnter", function(self)
     if not self.id then return end
@@ -58,38 +74,78 @@ local function row(i)
   return r
 end
 
-local function blank(i)
+local function blank(i, h)
   local r = row(i)
   r.id, r.click = nil, nil
-  r.head:SetText("") r.name:SetText("") r.info:SetText("") r.tag:SetText("")
-  r.icon:Hide()
-  r.del:Hide()
+  for _, k in ipairs({ "head", "place", "name", "info", "tag", "unit", "side" }) do r[k]:SetText("") end
+  for _, k in ipairs({ "tint", "icon", "view", "edge", "sign", "rule", "del" }) do r[k]:SetShown(false) end
+  r:ClearAllPoints()
+  r:SetPoint("TOPLEFT", 0, -used)
+  r:SetSize(W - 40, h)
+  used = used + h
+  r.hl:SetAlpha(1)
   r:Show()
   return r
 end
 
-local function itemRow(i, id)
-  local r = blank(i)
-  local name, q = ns.item(id)
-  r.id = id
-  r.name:SetText(ns.color(q) .. name .. "|r")
-  r.icon:SetTexture(C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or 134400)
-  r.icon:Show()
+local function right(r, x)
+  r.tag:ClearAllPoints()
+  r.unit:ClearAllPoints()
+  r.tag:SetPoint("TOPRIGHT", x, -5)
+  r.unit:SetPoint("BOTTOMRIGHT", x, 5)
+end
+
+local function headRow(i, text, kind, side)
+  local r = blank(i, 36)
+  r.head:SetText(text)
+  r.side:SetText(side or "")
+  ns.sign(r.sign, kind)
+  r.sign:Show()
+  r.rule:Show()
+  r.hl:SetAlpha(0)
   return r
 end
 
+local function itemRow(i, id)
+  local r = blank(i, 42)
+  local name, q = ns.item(id)
+  r.id = id
+  r.name:SetText(name)
+  r.name:SetTextColor(ns.tone(q))
+  r.icon:set(id, q)
+  local a, b, c = ns.tone(q)
+  r.tint:SetVertexColor(a, b, c, 0.10)
+  r.tint:Show()
+  right(r, -8)
+  return r
+end
+
+-- ------------------------------------------------------------------ the two pages
+local function top(scene, title, text)
+  hero.bg:SetTexture("Interface\\AddOns\\GearCompass\\media\\" .. scene .. ".tga")
+  hero.title:SetText(title)
+  hero.sub:SetText(text)
+end
+
 local function drawGoals()
-  local n = 0
+  local n, all, have = 0, 0, 0
+  local owned = ns.me.count or {}
+  for id in pairs(ns.list()) do
+    all = all + 1
+    if (owned[id] or 0) > 0 then have = have + 1 end
+  end
+  top("scene_ruins", L.mygoals, all == 0 and "" or (all == 1 and L.oneItem or L.nItems:format(all)) .. (have > 0 and ", " .. L.nHave:format(have) or ""))
   local function line(id, hit)
     n = n + 1
     local r = itemRow(n, id)
     local _, _, rl = ns.item(id)
     local info = ns.app.info and ns.app.info[id]
-    r.tag:SetText((ns.me.count and ns.me.count[id] or 0) > 0 and L.have or "")
     r.info:SetText(info and info[ns.lang()] or (rl and rl > 0 and (LEVEL .. " " .. rl) or ""))
+    r.tag:SetText((owned[id] or 0) > 0 and L.have or "")
     if hit then
       r.click = function() ns.add(id); box:SetText(""); box:ClearFocus() end
     else
+      right(r, -32)
       r.del:Show()
     end
   end
@@ -108,77 +164,99 @@ local function drawGoals()
   return n, n > 0 and "" or (results and L.noresult or L.empty)
 end
 
+local function drawChoice(spec)
+  local lang, level, n = ns.lang(), UnitLevel("player"), 0
+  top("scene_keep", L.dungeons, L.choose)
+  local all = {}
+  for _, i in ipairs(ns.instances()) do if i.min <= level then all[#all + 1] = i end end
+  for k = #all, 1, -1 do
+    local i = all[k]
+    n = n + 1
+    local r = blank(n, 42)
+    local _, total = ns.lootRows({ i })
+    r.view:SetTexture("Interface\\AddOns\\GearCompass\\media\\" .. ns.scene(i.map) .. ".tga")
+    r.view:Show()
+    r.edge:Show()
+    r.place:SetText(i[lang])
+    r.tag:ClearAllPoints()
+    r.tag:SetPoint("RIGHT", -10, 0)
+    r.tag:SetText(total > 0 and "+" .. total or "")
+    r.click = function() picked, browse = i, nil; scroll:to(0); ns.refresh() end
+  end
+  return n, ""
+end
+
 local function drawDungeon()
   local spec = ns.spec()
-  if not spec then return 0, L.needsync end
-  local lang, level = ns.lang(), UnitLevel("player")
-  local list = picked and { picked } or (ns.here and ns.instancesOn(ns.here)) or {}
-  local n = 0
-  if #list == 0 then
-    sub:SetText(L.choose)
-    local all = {}
-    for _, i in ipairs(ns.instances()) do if i.min <= level then all[#all + 1] = i end end
-    for k = #all, 1, -1 do
-      local i = all[k]
-      n = n + 1
-      local r = blank(n)
-      local _, total = ns.lootRows({ i })
-      r.head:SetText(i[lang])
-      r.tag:SetText(total > 0 and "+" .. total or "")
-      r.click = function() picked = i; scroll:SetVerticalScroll(0); ns.refresh() end
-    end
-    return n, ""
+  if not spec then
+    top("scene_keep", L.dungeons, "")
+    return 0, L.needsync
   end
-  sub:SetText(#list == 1 and list[1][lang] or list[1][lang]:gsub("%s*[%-%(].*$", ""))
+  local lang, n = ns.lang(), 0
+  local list = picked and { picked } or (not browse and ns.here and ns.instancesOn(ns.here)) or {}
+  if #list == 0 then return drawChoice(spec) end
   local data, total = ns.lootRows(list)
-  if not ns.here or picked then
-    n = 1
-    local r = blank(1)
-    r.head:SetText("|cff9db0bd< " .. L.back .. "|r")
-    r.click = function() picked = nil; scroll:SetVerticalScroll(0); ns.refresh() end
-  end
+  top(ns.scene(list[1].map), ns.place(list), total == 0 and L.noups or (total == 1 and L.oneFor or L.nFor):format(total == 1 and spec[lang] or total, spec[lang]))
   for _, d in ipairs(data) do
     n = n + 1
     if d.head then
-      blank(n).head:SetText(d.head)
+      headRow(n, d.head, d.kind, d.wing)
     else
       local r = itemRow(n, d.id)
       local t = {}
-      if d.goal then t[#t + 1] = "|cffe0b452" .. L.goals .. "|r" end
+      if d.goal then t[#t + 1] = "|cffffd36a" .. L.goal .. "|r" end
       if d.beaten then t[#t + 1] = L.inbags:format((ns.item(d.beaten)))
       elseif d.gain then t[#t + 1] = d.over and L.replaces:format((ns.item(d.over))) or L.empty_slot end
-      if d.chance > 0 then t[#t + 1] = d.chance .. " %" end
+      if d.chance > 0 then table.insert(t, 1, ns.num(d.chance) .. " %") end
       r.info:SetText(table.concat(t, ", "))
-      r.tag:SetText(d.gain and not d.beaten and ("+" .. d.gain .. " " .. L[spec.unit]) or "")
+      local up = d.gain and not d.beaten
+      r.tag:SetText(up and "+" .. ns.num(d.gain) or "")
+      r.unit:SetText(up and L[spec.unit] or "")
       if not ns.has(d.id) then r.click = function() if not IsModifiedClick() then ns.add(d.id) end end end
     end
   end
-  return n, (total == 0 and #data == 0) and L.noups or ""
+  return n, #data == 0 and L.noups or ""
+end
+
+local function look(b, on)
+  b.bg:SetShown(on)
+  b.back:SetShown(on)
+  for _, l in ipairs(b.lines) do l:SetShown(on) end
+  b.mark:SetShown(on)
+  b:SetEnabled(not on)
 end
 
 function ns.refresh()
   if not win or not win:IsShown() then return end
   local goals = tab == "goals"
-  box:SetShown(goals)
-  sub:SetShown(not goals)
-  sub:SetText("")
-  tabGoals:SetEnabled(not goals)
-  tabDungeon:SetEnabled(goals)
-  local specs, spec = ns.specs(), ns.spec()
-  specBtn:SetShown(not goals and spec ~= nil)
-  if spec then specBtn:SetText(spec[ns.lang()]) specBtn:SetEnabled(specs[2] ~= nil) end
+  used = 0
   local n, msg
   if goals then n, msg = drawGoals() else n, msg = drawDungeon() end
   for i = n + 1, #rows do rows[i]:Hide() end
-  content:SetHeight(math.max(1, n * ROW))
+  content:SetHeight(math.max(1, used))
+  scroll:to(scroll.at)
   hint:SetText(msg)
-  tabGoals:SetText(L.goals)
-  tabDungeon:SetText(L.dungeon)
-  syncBtn:SetText(L.sync)
+  look(tabGoals, goals)
+  look(tabDungeon, not goals)
+  tabGoals.label:SetText(L.goals)
+  tabDungeon.label:SetText(L.dungeon)
+  syncBtn.label:SetText(L.sync)
+  local specs, spec = ns.specs(), ns.spec()
+  box.frame:SetShown(goals)
   box.ph:SetText(L.search)
   box.ph:SetShown(box:GetText() == "")
+  specBtn:SetShown(not goals and spec ~= nil)
+  if spec then
+    specBtn.label:SetText(L.rated:format(spec[ns.lang()]))
+    specBtn:SetEnabled(specs[2] ~= nil)
+  end
+  backBtn:SetShown(not goals and (picked ~= nil or ns.here ~= nil and not browse and #ns.instancesOn(ns.here) > 0))
+  backBtn.label:SetText("‹ " .. L.back)
+  hero.crest:SetShown(ns.media)
+  ns.crest(hero.crest, ns.me.class)
   msg = ""
-  if ns.dirty then msg = L.pending:format(L.sync)
+  if not ns.media then msg = L.relaunch
+  elseif ns.dirty then msg = L.pending:format(L.sync)
   elseif not goals and specs and UnitLevel("player") >= 60 and not specs.top then msg = L.stale
   elseif goals and not next(ns.app.info or {}) and next(ns.list()) then msg = L.noapp:format(L.sync)
   elseif goals and next(ns.me.skills or {}) and not next(ns.me.scanned or {}) then msg = L.openprof end
@@ -193,18 +271,70 @@ local function onText(self)
   elseif id then results = { { id = id } }
   elseif #text >= 2 then results = ns.search(text, 60)
   else results = nil end
-  scroll:SetVerticalScroll(0)
+  scroll:to(0)
   ns.refresh()
 end
 
-local function button(w, h)
-  local b = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-  b:SetSize(w, h)
+-- ------------------------------------------------------------------ the window
+local function buildScroll()
+  local top, bottom = 188, 66
+  scroll = CreateFrame("ScrollFrame", nil, win)
+  scroll:SetPoint("TOPLEFT", 12, -top)
+  scroll:SetPoint("BOTTOMRIGHT", -26, bottom)
+  content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(W - 40, 1)
+  scroll:SetScrollChild(content)
+  local view = H - top - bottom
+  bar = CreateFrame("Frame", nil, win)
+  bar:SetPoint("TOPRIGHT", -10, -top)
+  bar:SetSize(8, view)
+  local track = ns.flat(bar, "BACKGROUND", 0, 0, 0, 0, 0.5)
+  track:SetAllPoints()
+  thumb = CreateFrame("Button", nil, bar)
+  local t = ns.flat(thumb, "ARTWORK", 0, 0.66, 0.48, 0.19)
+  t:SetAllPoints()
+  scroll.at = 0
+  -- the client works out the length of a scroll frame a moment later, so it is worked out here
+  function scroll:to(y)
+    local range = math.max(0, (used or 0) - view)
+    self.at = math.min(math.max(0, y), range)
+    self:SetVerticalScroll(self.at)
+    bar:SetShown(range > 0)
+    if range > 0 then
+      local h = math.max(30, view * view / used)
+      thumb:SetSize(8, h)
+      thumb:ClearAllPoints()
+      thumb:SetPoint("TOP", 0, -(view - h) * self.at / range)
+      self.per = range / (view - h)
+    end
+  end
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnMouseWheel", function(self, d) self:to(self.at - d * 84) end)
+  thumb:RegisterForDrag("LeftButton")
+  thumb:SetScript("OnDragStart", function(self)
+    local _, start = GetCursorPosition()
+    local at, s = scroll.at, self:GetEffectiveScale()
+    self:SetScript("OnUpdate", function()
+      local _, y = GetCursorPosition()
+      scroll:to(at + (start - y) / s * (scroll.per or 1))
+    end)
+  end)
+  local function stop(self) self:SetScript("OnUpdate", nil) end
+  thumb:SetScript("OnDragStop", stop)
+  thumb:SetScript("OnHide", stop)
+end
+
+local function buildTab(x)
+  local b = ns.button(win, 128, 30, "red", "head")
+  b:SetPoint("TOPLEFT", x, -114)
+  b.mark = ns.pic(b, "diamond", "OVERLAY", 2)
+  b.mark:SetSize(12, 12)
+  b.mark:SetPoint("CENTER", b, "BOTTOM", 0, 0)
   return b
 end
 
 local function build()
-  win = CreateFrame("Frame", "GearCompassFrame", UIParent, "BasicFrameTemplateWithInset")
+  win = CreateFrame("Frame", "GearCompassFrame", UIParent)
   win:SetSize(W, H)
   local p = GearCompassDB.pos
   if p then win:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else win:SetPoint("CENTER") end
@@ -220,37 +350,75 @@ local function build()
     GearCompassDB.pos = { a, b, x, y }
   end)
   if UISpecialFrames then table.insert(UISpecialFrames, "GearCompassFrame") end
-  local title = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  title:SetPoint("TOP", 0, -5)
-  title:SetText(L.title)
+  local base = ns.flat(win, "BACKGROUND", 0, 0.08, 0.065, 0.05)
+  base:SetAllPoints()
+  local ground = ns.pic(win, "ground", "BACKGROUND", 1)
+  ground:SetAllPoints()
+  ns.frame(win, 34)
 
-  tabGoals, tabDungeon, specBtn = button(110, 24), button(110, 24), button(150, 24)
-  tabGoals:SetPoint("TOPLEFT", 14, -30)
-  tabDungeon:SetPoint("TOPLEFT", 128, -30)
-  specBtn:SetPoint("TOPRIGHT", -14, -30)
-  tabGoals:SetScript("OnClick", function() tab = "goals"; scroll:SetVerticalScroll(0); ns.refresh() end)
-  tabDungeon:SetScript("OnClick", function() tab = "dungeon"; scroll:SetVerticalScroll(0); ns.refresh() end)
+  hero = CreateFrame("Frame", nil, win)
+  hero:SetPoint("TOPLEFT", 2, -2)
+  hero:SetPoint("TOPRIGHT", -2, -2)
+  hero:SetHeight(106)
+  hero.bg = ns.pic(hero, nil, "BACKGROUND", 2)
+  hero.bg:SetAllPoints()
+  hero.bg:SetTexCoord(0, 1, 0.06, 0.96)
+  local rule = ns.flat(hero, "BORDER", 0, 0.54, 0.40, 0.16)
+  rule:SetPoint("BOTTOMLEFT")
+  rule:SetPoint("BOTTOMRIGHT")
+  rule:SetHeight(2)
+  hero.crest = ns.pic(hero, "crests", "ARTWORK")
+  hero.crest:SetSize(76, 76)
+  hero.crest:SetPoint("LEFT", 14, 0)
+  hero.title = ns.text(hero, "title")
+  hero.title:SetPoint("BOTTOMLEFT", hero, "LEFT", 98, -2)
+  hero.title:SetPoint("BOTTOMRIGHT", hero, "RIGHT", -16, -2)
+  hero.sub = ns.text(hero, "text")
+  hero.sub:SetPoint("TOPLEFT", hero, "LEFT", 99, -8)
+  hero.sub:SetPoint("TOPRIGHT", hero, "RIGHT", -16, -8)
+  local close = ns.closeButton(hero, 22)
+  close:SetPoint("TOPRIGHT", -20, -17)
+  close:SetScript("OnClick", function() win:Hide() end)
+
+  tabGoals, tabDungeon = buildTab(14), buildTab(146)
+  tabGoals:SetScript("OnClick", function() tab = "goals"; scroll:to(0); ns.refresh() end)
+  tabDungeon:SetScript("OnClick", function() tab = "dungeon"; scroll:to(0); ns.refresh() end)
+
+  backBtn = ns.button(win, 150, 26, "dark")
+  backBtn:SetPoint("TOPLEFT", 14, -154)
+  backBtn:SetScript("OnClick", function() picked, browse = nil, true; scroll:to(0); ns.refresh() end)
+  specBtn = ns.button(win, 220, 26, "dark")
+  specBtn:SetPoint("TOPRIGHT", -12, -154)
   specBtn:SetScript("OnClick", function() ns.specIndex = ns.specIndex == 2 and 1 or 2; ns.changed() end)
 
-  box = CreateFrame("EditBox", "GearCompassSearch", win, "InputBoxTemplate")
-  box:SetSize(W - 40, 24)
-  box:SetPoint("TOPLEFT", 22, -60)
+  local f = CreateFrame("Frame", nil, win)
+  f:SetPoint("TOPLEFT", 14, -154)
+  f:SetPoint("TOPRIGHT", -12, -154)
+  f:SetHeight(26)
+  local fill = ns.flat(f, "BACKGROUND", 1, 0.045, 0.035, 0.025)
+  fill:SetAllPoints()
+  ns.line(f, 0.55, 0.41, 0.18, 1)
+  local lens = ns.pic(f, "signs", "ARTWORK")
+  lens:SetSize(16, 16)
+  lens:SetPoint("LEFT", 6, 0)
+  ns.sign(lens, "find")
+  lens:SetVertexColor(ns.SOFT[1], ns.SOFT[2], ns.SOFT[3])
+  box = CreateFrame("EditBox", "GearCompassSearch", f)
+  box.frame = f
+  box:SetPoint("TOPLEFT", 28, 0)
+  box:SetPoint("BOTTOMRIGHT", -6, 0)
+  box:SetFontObject("GearCompassText")
   box:SetAutoFocus(false)
   box:SetMaxLetters(300)
-  box.ph = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  box.ph:SetPoint("LEFT", 2, 0)
-  sub = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  sub:SetPoint("TOPLEFT", 18, -64)
+  box.ph = ns.text(box, "small")
+  box.ph:SetPoint("LEFT", 1, 0)
+  box.ph:SetPoint("RIGHT", 0, 0)
 
-  scroll = CreateFrame("ScrollFrame", "GearCompassScroll", win, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 12, -92)
-  scroll:SetPoint("BOTTOMRIGHT", -34, 58)
-  content = CreateFrame("Frame", nil, scroll)
-  content:SetSize(W - 50, 1)
-  scroll:SetScrollChild(content)
-  hint = win:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  buildScroll()
+  hint = ns.text(win, "text", "CENTER")
+  hint:SetWordWrap(true)
   hint:SetPoint("TOP", scroll, "TOP", 0, -40)
-  hint:SetWidth(W - 100)
+  hint:SetWidth(W - 110)
 
   box:SetScript("OnTextChanged", onText)
   box:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
@@ -267,13 +435,13 @@ local function build()
   win:SetScript("OnMouseUp", drop)
   box:SetScript("OnReceiveDrag", drop)
 
-  status = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  status:SetPoint("BOTTOMLEFT", 16, 14)
-  status:SetWidth(W - 210)
-  status:SetHeight(32)
-  status:SetJustifyH("LEFT")
-  syncBtn = button(160, 26)
-  syncBtn:SetPoint("BOTTOMRIGHT", -14, 16)
+  local foot = ns.pic(win, "fade", "BORDER")
+  foot:SetPoint("BOTTOMLEFT", 14, 60)
+  foot:SetPoint("BOTTOMRIGHT", -12, 60)
+  foot:SetHeight(1)
+  foot:SetVertexColor(0.79, 0.59, 0.24, 0.8)
+  syncBtn = ns.button(win, 176, 32, "red")
+  syncBtn:SetPoint("BOTTOMRIGHT", -24, 18)
   syncBtn:SetScript("OnClick", ns.sync)
   syncBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -282,6 +450,10 @@ local function build()
     GameTooltip:Show()
   end)
   syncBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  status = ns.text(win, "small")
+  status:SetWordWrap(true)
+  status:SetPoint("LEFT", win, "BOTTOMLEFT", 24, 34)
+  status:SetPoint("RIGHT", syncBtn, "LEFT", -12, 0)
   win:SetScript("OnShow", function() ns.refresh() end)
 end
 
@@ -289,16 +461,17 @@ function ns.toggle()
   if not ns.me then return end
   if win then win:SetShown(not win:IsShown()) return end
   build()
-  win:Show()
   if ns.here and ns.spec() then tab = "dungeon" end
+  win:Show()
   ns.refresh()
 end
 
 function ns.openDungeon()
   if not ns.me then return end
   if not win then build() end
-  tab, picked = "dungeon", nil
+  tab, picked, browse = "dungeon", nil, nil
   win:Show()
+  scroll:to(0)
   ns.refresh()
 end
 
@@ -313,15 +486,10 @@ function ns.setupUI()
   b:SetSize(31, 31)
   b:SetFrameStrata("MEDIUM")
   b:SetFrameLevel(8)
-  local icon = b:CreateTexture(nil, "BACKGROUND")
-  icon:SetSize(19, 19)
-  icon:SetPoint("CENTER", 0, 1)
-  icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
-  icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  local ring = b:CreateTexture(nil, "OVERLAY")
-  ring:SetSize(53, 53)
-  ring:SetPoint("TOPLEFT")
-  ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  local icon = ns.media and ns.pic(b, "logo", "ARTWORK") or b:CreateTexture(nil, "ARTWORK")
+  if not ns.media then icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01") end
+  icon:SetSize(29, 29)
+  icon:SetPoint("CENTER")
   b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
   local function place()
     local a = math.rad(GearCompassDB.angle or 200)

@@ -2,8 +2,12 @@
 local log = {}
 SIM_LOG = log
 local function noop() end
-local function widget(kind)
-  local w = { kind = kind, scripts = {}, shown = true, text = "" }
+local count = 0
+local function widget(kind, parent)
+  count = count + 1
+  -- what the addon sets is written down, so that tests/preview.py can draw the window
+  local w = { kind = kind, scripts = {}, shown = true, text = "", parent = parent, nr = count, points = {}, set = {}, kids = {} }
+  if parent then parent.kids[#parent.kids + 1] = w end
   local m = {}
   function m:SetScript(e, f) self.scripts[e] = f end
   function m:RegisterEvent(e) SIM_EVENTS[e] = SIM_EVENTS[e] or {}; SIM_EVENTS[e][self] = true end
@@ -16,16 +20,27 @@ local function widget(kind)
   function m:GetText() return self.text end
   function m:HasFocus() return false end
   function m:GetWidth() return 140 end
-  function m:CreateTexture() return widget("Texture") end
-  function m:CreateFontString() return widget("FontString") end
+  function m:GetFrameLevel() return self.set.SetFrameLevel and self.set.SetFrameLevel[1] or self.parent and self.parent:GetFrameLevel() + 1 or 0 end
+  function m:GetEffectiveScale() return 1 end
+  function m:IsMouseOver() return false end
+  function m:SetFont(f, s) self.set.SetFont = { f, s }; return true end
+  function m:GetFont() return unpack(self.set.SetFont or {}) end
+  function m:SetPoint(...) self.points[#self.points + 1] = { n = select("#", ...), ... } end
+  function m:ClearAllPoints() self.points = {} end
+  function m:SetAllPoints() self.points = { { n = 1, "TOPLEFT" }, { n = 1, "BOTTOMRIGHT" } } end
+  function m:SetScrollChild(c) self.child = c; c.points = { { n = 1, "TOPLEFT" } } end
+  function m:SetVerticalScroll(y) self.scroll = y end
+  function m:CreateTexture(_, layer, _, sub) local t = widget("Texture", self); t.layer, t.sub = layer, sub or 0; return t end
+  function m:CreateFontString(_, layer) local t = widget("FontString", self); t.layer, t.sub = layer, 0; return t end
   function m:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
   function m:AddMessage(t) log[#log + 1] = t end
   function m:AddLine(t) assert(type(t) == "string"); log[#log + 1] = "TIP " .. t end
-  for _, n in ipairs({ "SetSize","SetPoint","SetAllPoints","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetScrollChild","SetWidth","SetHeight","SetVerticalScroll","SetFrameLevel","SetTexCoord","SetHighlightTexture","ClearAllPoints","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled" }) do m[n] = noop end
+  for _, n in ipairs({ "SetFontObject","SetTextColor","SetShadowColor","SetShadowOffset","CopyFontObject","SetVertexColor","SetAlpha","EnableMouseWheel","SetSize","SetColorTexture","SetJustifyH","SetWordWrap","SetTexture","SetFrameStrata","SetMovable","SetClampedToScreen","EnableMouse","RegisterForDrag","SetAutoFocus","SetMaxLetters","ClearFocus","SetWidth","SetHeight","SetFrameLevel","SetTexCoord","SetHighlightTexture","SetOwner","SetHyperlink","StartMoving","StopMovingOrSizing","SetEnabled" }) do if not m[n] then m[n] = function(self, ...) self.set[n] = { ... }; if n == "SetText" then return end end end end
   return setmetatable(w, { __index = function(_, k) local f = m[k]; if not f and k:match("^%u") then error("widget method missing: " .. k) end; return f end })
 end
 SIM_EVENTS, SIM_TIMERS, SIM_HOOKS = {}, {}, {}
-function CreateFrame(kind, name, parent, tpl) local w = widget(kind); if name then _G[name] = w end; return w end
+function CreateFont(name) local w = widget("Font"); _G[name] = w; return w end
+function CreateFrame(kind, name, parent, tpl) local w = widget(kind, parent); if name then _G[name] = w end; return w end
 UIParent, Minimap, GameTooltip, DEFAULT_CHAT_FRAME = widget("Frame"), widget("Frame"), widget("Frame"), widget("Frame")
 UISpecialFrames, SlashCmdList, LEVEL = {}, {}, "Stufe"
 ITEM_QUALITY_COLORS = {}; for i = 0, 7 do ITEM_QUALITY_COLORS[i] = { hex = "|cff00000" .. i } end
