@@ -940,13 +940,13 @@ function floorMap(){
     for(const b of m.b)if(b[0]===f.id){rooms.append(svgEl("polygon",{points:ptsOf(b.slice(1))}));const a=(Math.max(b[1],b[3],b[5],b[7])-Math.min(b[1],b[3],b[5],b[7]))*(Math.max(b[2],b[4],b[6],b[8])-Math.min(b[2],b[4],b[6],b[8]));if(a>most){most=a;top=b}}
     if(top){const tx=svgEl("text",{x:(top[1]+top[3]+top[5]+top[7])/4*1002,y:Math.min(top[2],top[4],top[6],top[8])*668+16});tx.textContent=lang==="de"&&m.de||m.n;rooms.append(tx)}}
   svg.append(rooms);
-  for(const p of planD.paths)if(p.f===f.id){svg.append(svgEl("polyline",{class:"way under",points:ptsOf(p.p)}));svg.append(svgEl("polyline",{class:"way "+(p.k==="main"?"main":"side"),points:ptsOf(p.p)}))}
+  for(const p of planD.paths)if(p.f===f.id){svg.append(svgEl("polyline",{class:"way under",points:ptsOf(p.p)}));svg.append(svgEl("polyline",{class:"way "+(p.k==="main"?"route":"side"),points:ptsOf(p.p)}))}
   LP.trail=svgEl("polyline",{class:"trail",points:""});svg.append(LP.trail);
-  if(f.drawn||f.mini)e.append(h("img",{src:`/game/floor/${f.id}${drawn?"?drawn":""}`,alt:"",onerror(){if(!drawn&&f.drawn&&!this.dataset.x){this.dataset.x=1;e.className="lin paper";box.className="lmap paper";this.src=`/game/floor/${f.id}?drawn`;return}this.remove();e.className="lin mini bare";box.className="lmap";hint.hidden=false}}));else e.classList.add("bare");
+  if(f.drawn||f.mini)e.append(h("img",{src:`/game/floor/${f.id}${drawn?"?drawn":""}`,alt:"",onerror(){if(!drawn&&f.drawn&&!this.dataset.x){this.dataset.x=1;e.className="lin paper";box.className="lmap paper";if(LP&&LP.inner===e)zoomMap();this.src=`/game/floor/${f.id}?drawn`;return}this.remove();e.className="lin mini bare";box.className="lmap";hint.hidden=false;if(LP&&LP.inner===e)zoomMap()}}));else e.classList.add("bare");
   hint.hidden=true;
   e.append(svg);
   LP.dots=h("div.dots");e.append(LP.dots);
-  LP.stops=planD.stops.map((z,k)=>{if(z.f!==f.id)return null;
+  LP.wide=[];LP.stops=planD.stops.map((z,k)=>{if(z.f!==f.id)return null;
     const l=lootOf(z),goal=l&&l.items.some(x=>x.goal),ups=l?l.items.filter(x=>x.gain&&!x.beaten).length:0;
     const b=h("button.lstop",{class:z.k,"aria-label":N(z.name),onclick(){liveSel=liveSel===k?"":k;liveUpdate(true)}},face(z.look,z.k==="boss"?"boss":"rare","m"),z.n?h("span.num",null,String(z.n)):null,goal?h("span.gs",null,starSvg()):null,h("span.lab",null,N(z.name),ups?h("i",null,"+"+ups):null));
     b.style.left=z.x*100+"%";b.style.top=z.y*100+"%";e.append(b);return b});
@@ -960,27 +960,58 @@ function fitMap(f){
   for(const p of planD.paths)if(p.f===f.id)for(let i=0;i+1<p.p.length;i+=2)put(p.p[i],p.p[i+1]);
   for(const m of planD.rooms||[])for(const b of m.b)if(b[0]===f.id)for(let i=1;i<9;i+=2)put(b[i],b[i+1]);
   if(!xs.length){liveZ={z:1,x:0,y:0};return}
-  const x0=Math.max(0,Math.min(...xs)-.05),x1=Math.min(1,Math.max(...xs)+.05),y0=Math.max(0,Math.min(...ys)-.07),y1=Math.min(1,Math.max(...ys)+.09),z=Math.max(1,Math.min(2.6,1/(x1-x0),1/(y1-y0)));
+  const x0=Math.max(0,Math.min(...xs)-.05),x1=Math.min(1,Math.max(...xs)+.05),y0=Math.max(0,Math.min(...ys)-.07),y1=Math.min(1,Math.max(...ys)+.09),{W,H,w,h:hh}=boxOf(),z=Math.max(.6,Math.min(3600/w,W/w/(x1-x0),H/hh/(y1-y0)));
   liveZ={z,x:(.5-(x0+x1)/2)*100*z,y:(.5-(y0+y1)/2)*100*z};
 }
-function zoomMap(){if(!LP||!LP.inner)return;const {z}=liveZ,m=(z-1)/2*100;liveZ.x=Math.max(-m,Math.min(m,liveZ.x));liveZ.y=Math.max(-m,Math.min(m,liveZ.y));LP.inner.style.transform=`translate(${liveZ.x}%,${liveZ.y}%) scale(${z})`;LP.inner.style.setProperty("--z",String(z));
-  planD.stops.forEach((p,k)=>{const b=LP.stops&&LP.stops[k];if(b){const x=50+liveZ.x+(p.x-.5)*100*z,y=50+liveZ.y+(p.y-.5)*100*z;b.classList.toggle("atl",x<9);b.classList.toggle("atr",x>91);b.classList.toggle("atb",y>92)}})}
+// the picture keeps its shape, the frame takes the room there is
+const boxOf=()=>{const b=LP.box,W=b.clientWidth||900,H=b.clientHeight||600,k=Math.min(W/1002,H/668);return {W,H,w:1002*k,h:668*k,k}};
+function zoomMap(){
+  if(!LP||!LP.inner)return;
+  const {W,H,w,h:hh,k}=boxOf(),{z}=liveZ,e=LP.inner.style,sheet=LP.inner.classList.contains("paper");
+  // a drawn map fills the frame as far as it reaches; a minimap has no edge and may be moved freely
+  const mx=sheet?Math.max(0,(w*z-W)/2/w*100):z*50,my=sheet?Math.max(0,(hh*z-H)/2/hh*100):z*50;
+  liveZ.x=Math.max(-mx,Math.min(mx,liveZ.x));liveZ.y=Math.max(-my,Math.min(my,liveZ.y));
+  e.width=w+"px";e.height=hh+"px";e.left=(W-w)/2+"px";e.top=(H-hh)/2+"px";
+  e.transform=`translate(${liveZ.x}%,${liveZ.y}%) scale(${z})`;e.setProperty("--z",String(z));e.setProperty("--k",String(k));
+  placeNames();
+}
+// A name goes below its boss, else above it, and if neither is free it waits for the pointer. The boss on show comes first.
+function placeNames(){
+  if(!LP||!LP.stops||!LP.stops.length)return;
+  const {W,H,w,h:hh}=boxOf(),{z}=liveZ,l=[],taken=[],hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+  planD.stops.forEach((p,i)=>{const b=LP.stops[i];if(!b)return;const R=p.k==="boss"?22:17,x=W/2+(liveZ.x/100+(p.x-.5)*z)*w,y=H/2+(liveZ.y/100+(p.y-.5)*z)*hh;
+    if(!LP.wide[i])LP.wide[i]=b.querySelector(".lab").offsetWidth;
+    l.push({b,p,x,y,R,n:LP.wide[i]||90,face:[x-R,y-R,x+R,y+R],first:b.classList.contains("sel")?0:b.classList.contains("fight")||b.classList.contains("next")?1:b.querySelector(".gs")?2:p.k==="boss"?3:4})});
+  for(const o of l.sort((a,b)=>a.first-b.first)){
+    const left=o.x-o.n/2<4,right=o.x+o.n/2>W-4,x0=left?o.x-o.R:right?o.x+o.R-o.n:o.x-o.n/2,c=o.b.classList;
+    const at=y=>[x0-2,y,x0+o.n+2,y+21],free=q=>q[1]>1&&q[3]<H-1&&!taken.some(t=>hit(q,t))&&!l.some(u=>u!==o&&hit(q,u.face));
+    const low=at(o.y+o.R+5),high=at(o.y-o.R-26),q=free(low)?low:free(high)?high:null,side=o.p.k!=="boss"&&o.first>1;
+    c.toggle("atl",left);c.toggle("atr",right);c.toggle("atb",q===high);c.toggle("mute",!q||side);
+    if(q&&!side)taken.push(q);
+  }
+}
 function bossPanel(){
   const c=curStop();if(!c)return null;
   const [z,s]=c,b=lootOf(z),items=b?b.items.slice().sort((x,y)=>(y.goal?1:0)-(x.goal?1:0)||(y.gain&&!y.beaten?y.gain.v:-1)-(x.gain&&!x.beaten?x.gain.v:-1)||y.chance-x.chance):[];
   const good=items.filter(x=>x.goal||x.gain&&!x.beaten),rest=items.filter(x=>!good.includes(x)),u=liveI&&liveI.unit;
   const row=x=>h("li",{class:"g"+x.q+(x.goal?" goal":good.includes(x)?" up":"")},named(x,h("small",null,[x.goal?h("span.flag0",null,t("i_isgoal")):null,x.gain&&!x.beaten?h("span.gain",null,"+"+nf(x.gain.v,1)+" "+unit(u)):x.goal?null:t("slot")[x.slot]||"",x.chance?h("span",null,pc(x.chance)):null]),"s"),plus(x.id,listed(x.id),N(x.name),true));
-  return h("section.lboss",{class:s},h("p.state",null,h("i"),t("ls_"+s)),figure(z.look,z.k,true),h("h2",null,N(z.name)),z.note&&N(z.note)?h("p.note",null,N(z.note)):null,
-    good.length?h("ul.lloot",null,good.map(row)):h("p.none",null,t(real()?"ll_none":"ll_all")),
+  return h("section.lboss",{class:"is-"+s},h("p.state",null,h("i"),t("ls_"+s)),figure(z.look,z.k,true),h("h2",null,N(z.name)),z.note&&N(z.note)?h("p.lnote",null,N(z.note)):null,
+    good.length?h("ul.lloot",null,good.map(row)):h("p.lnone",null,t(real()?"ll_none":"ll_all")),
     rest.length?h("details",{open:!good.length},h("summary",null,t("ll_rest",{n:rest.length})),h("ul.lloot",null,rest.map(row))):null);
+}
+function showInList(k){ // without moving the page
+  const e=LP.list[k],l=e&&e.parentNode;if(!l||l.scrollHeight<=l.clientHeight+1)return;
+  const a=e.offsetTop-l.offsetTop,b=a+e.offsetHeight;
+  if(a<l.scrollTop)l.scrollTop=a-6;else if(b>l.scrollTop+l.clientHeight)l.scrollTop=b-l.clientHeight+6;
 }
 function liveUpdate(force){
   if(!LP||!planD)return;
   const v=liveV,on=mine(),f=floorNow();
   if(LP.floor!==f.id||LP.style!==liveStyle){floorMap();LP.tabs.replaceChildren(...floorTabs())}
   const c=curStop(),key=c?[planD.stops.indexOf(c[0]),c[1],lang].join():"";
-  if(LP.key!==key||force){LP.key=key;const p=bossPanel();LP.panel.replaceChildren(...(p?[p]:[]))}
+  if(LP.key!==key||force){LP.key=key;const p=bossPanel();LP.panel.replaceChildren(...(p?[p]:[]));showInList(c&&planD.stops.indexOf(c[0]))}
   LP.stops.forEach((b,k)=>{if(!b)return;const z=planD.stops[k];b.classList.toggle("done",isDown(z));b.classList.toggle("fight",on&&z.e.includes(v.fight));b.classList.toggle("next",!!c&&c[1]==="next"&&c[0]===z);b.classList.toggle("sel",!!c&&c[0]===z)});
+  placeNames();
   LP.list.forEach((b,k)=>{const z=planD.stops[k];b.classList.toggle("done",isDown(z));b.setAttribute("aria-current",!!c&&c[0]===z)});
   const P=on&&v.pos;LP.me.hidden=!P||P.f!==f.id;
   if(P&&P.f===f.id){LP.me.style.left=P.x*100+"%";LP.me.style.top=P.y*100+"%";LP.me.classList.toggle("about",!P.exact);LP.me.classList.toggle("noface",v.face===undefined);
@@ -1004,7 +1035,7 @@ function livePage(){
   if(!liveV)return null;
   const pickD=h("label.lopick",null,h("span",null,t("ll_dun")),pickList(t("ll_dun"),[["",liveV.inst?t("ll_auto",{x:N((insts0().find(i=>i.key===liveV.inst)||{}).name)}):t("ll_wait")],...insts0().slice().sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)).map(i=>[i.key,N(i.name)])],liveKey||"",async k=>{liveKey=k||null;await fetchView();draw()}));
   const head=h("header.lhead",null,h("div",null,h("h1",null,planD&&liveI?N(liveI.name):t("live"))),pickD,conn(),solo?null:h("button.btn",{title:t("ll_popS"),onclick(){window.open("/?live=1","gclive","popup,width=1360,height=860")}},t("ll_pop")));
-  const help=!liveV.on?h("div.lhelp",null,h("div",null,h("h2",null,t("lh_head")),h("p",null,t("lh_what")),h("p",null,t("lh_how")),h("p",null,t("lh_without"))),h("button.btn.prime",{onclick(){setLive(true)}},t("lh_on"))):
+  const help=!liveV.on?h("div.lhelp",null,h("div.row1",null,h("p",null,t("lh_short")),h("button.btn.prime",{onclick(){setLive(true)}},t("lh_on"))),h("details",null,h("summary",null,t("lh_more")),h("p",null,t("lh_what")),h("p",null,t("lh_how")))):
     !liveV.strip?h("div.lhelp.small",null,h("p",null,t(liveV.game?"lh_nostrip":"lh_nogame"))):null;
   LP=null;
   if(!planD)return h("div.livewrap",null,head,help,h("div.lempty",null,h("h2",null,t("ll_emptyH")),h("p",null,t("ll_empty")),h("div.cards",null,insts0().filter(i=>i.ups&&i.fit!==2).sort(bestFirst).slice(0,6).map(i=>h("button.dcard",{async onclick(){liveKey=i.key;await fetchView();draw()}},view2(i),h("span.txt",null,h("b",null,N(i.name)),h("small",null,levels(i))))))));
@@ -1014,10 +1045,11 @@ function livePage(){
     return h("button",{class:z.k,onclick(){liveSel=liveSel===k?"":k;liveF=z.f;liveUpdate(true)}},h("span.no",null,z.n?String(z.n):"◇"),face(z.look,z.k==="boss"?"boss":"rare","s"),h("b",null,N(z.name)),goal?h("i.star",{title:t("i_isgoal")},starSvg()):null,ups?h("span.count",null,"+"+ups):null)});
   floorMap();LP.tabs.replaceChildren(...floorTabs());LP.tabs.hidden=planD.floors.length<2;
   let drag=null;
-  const box=LP.box;
-  box.addEventListener("wheel",e=>{e.preventDefault();const r=box.getBoundingClientRect(),z0=liveZ.z,z=Math.max(1,Math.min(5,z0*(e.deltaY<0?1.2:1/1.2))),px=(e.clientX-r.left)/r.width*100-50,py=(e.clientY-r.top)/r.height*100-50;liveZ.x=px-(px-liveZ.x)*z/z0;liveZ.y=py-(py-liveZ.y)*z/z0;liveZ.z=z;liveZ.auto=false;zoomMap()},{passive:false});
-  box.addEventListener("pointerdown",e=>{if(e.target.closest("button")||liveZ.z===1)return;drag={x:e.clientX,y:e.clientY,ox:liveZ.x,oy:liveZ.y};box.setPointerCapture(e.pointerId);box.classList.add("drag")});
-  box.addEventListener("pointermove",e=>{if(!drag)return;const r=box.getBoundingClientRect();liveZ.x=drag.ox+(e.clientX-drag.x)/r.width*100;liveZ.y=drag.oy+(e.clientY-drag.y)/r.height*100;zoomMap()});
+  const box=LP.box,mineLP=LP;
+  new ResizeObserver(()=>{if(LP!==mineLP||!planD)return;if(liveZ.auto!==false)fitMap(floorNow());zoomMap()}).observe(box);
+  box.addEventListener("wheel",e=>{e.preventDefault();const r=box.getBoundingClientRect(),q=boxOf(),z0=liveZ.z,z=Math.max(.6,Math.min(6,z0*(e.deltaY<0?1.2:1/1.2))),px=(e.clientX-r.left-r.width/2)/q.w*100,py=(e.clientY-r.top-r.height/2)/q.h*100;liveZ.x=px-(px-liveZ.x)*z/z0;liveZ.y=py-(py-liveZ.y)*z/z0;liveZ.z=z;liveZ.auto=false;zoomMap()},{passive:false});
+  box.addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;drag={x:e.clientX,y:e.clientY,ox:liveZ.x,oy:liveZ.y};box.setPointerCapture(e.pointerId);box.classList.add("drag")});
+  box.addEventListener("pointermove",e=>{if(!drag)return;const q=boxOf();liveZ.x=drag.ox+(e.clientX-drag.x)/q.w*100;liveZ.y=drag.oy+(e.clientY-drag.y)/q.h*100;liveZ.auto=false;zoomMap()});
   box.addEventListener("pointerup",()=>{drag=null;box.classList.remove("drag")});
   const page=h("div.livewrap",null,head,help,h("div.lgrid",null,h("div.lleft",null,LP.roll,box,LP.hint,h("div.lbar",null,LP.tabs,LP.room,h("span.end",null,both?h("div.seg",{role:"group","aria-label":t("ll_style")},["mini","drawn"].map(k=>h("button",{"aria-pressed":liveStyle===k,onclick(){liveStyle=k;try{localStorage.gcMap=k}catch{}draw()}},t("ll_"+k)))):null,h("button.btn",{onclick(){liveZ={z:1,x:0,y:0};liveF=0;floorMap();LP.tabs.replaceChildren(...floorTabs());liveUpdate()}},t("ll_whole"))))),
     h("aside.lright",null,LP.panel,h("section.lroute",null,h("h3",null,t("ll_route"),LP.count),h("div.lprog",null,LP.bar),h("div.llist",null,LP.list)))));
