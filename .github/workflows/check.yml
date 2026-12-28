@@ -1,0 +1,41 @@
+name: Check
+on:
+  push:
+    branches: [check]
+permissions:
+  contents: write
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.24", cache: false}
+      - shell: bash
+        run: |
+          mkdir out
+          (go vet . && go test -v -run 'Pick|Farm|Launcher|Versions|FetchNames|AllItems' . ) > out/test.txt 2>&1 || true
+          go build -ldflags "-H windowsgui" -o GearCompass.exe .
+          pip install -q playwright pillow
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory "D:\Spiele\World of Warcraft\_forever_" -Force
+          New-Item -ItemType Directory "C:\ProgramData\Battle.net\Agent" -Force
+          [IO.File]::WriteAllBytes("C:\ProgramData\Battle.net\Agent\product.db", [Text.Encoding]::UTF8.GetBytes([char]10 + "D:/Spiele/World of Warcraft" + [char]18 + "x"))
+          Start-Process .\GearCompass.exe
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size)
+          $i.Save("$pwd\out\desktop.png")
+          python tests/win.py > out/ui.txt 2>&1
+          exit 0
+      - shell: bash
+        if: always()
+        run: |
+          cp "$APPDATA/GearCompass/names.json" out/ || true
+          ls -R "$APPDATA/GearCompass" > out/files.txt || true
+          git config user.name check; git config user.email check@example.invalid
+          mkdir /tmp/o; cp out/* /tmp/o/; git checkout -q --orphan check-out; git rm -rfq --cached . ; git clean -fdxq || true
+          cp /tmp/o/* .; git add *.png *.txt *.json; git commit -qm out; git push -qf origin HEAD:check-out
