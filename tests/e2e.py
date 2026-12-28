@@ -217,6 +217,13 @@ logs(*['SPELL_CAST_SUCCESS,Player-1-2,"x, y",0x511,0x0,0000000000000000,nil,0x80
 v=until(lambda v:v.get('group')); q=v['pos']; ok(q['f']==top['id'] and q['exact'] and abs(q['x']-way[38])<.002 and abs(q['y']-way[39])<.002 and len(v['trail'][str(top['id'])])>8 and abs(v['group'][0]['x']-beast['x'])<.002 and v['face']==1.5,'places of the log land on the map, the way is remembered, the group too')
 # ---- the strip: the app reads what the addon draws
 ok(get('live')['on']==False and post('settings',{'live':True}).get('ok') and 'live = true' in open(f'{ad}/AppData.lua').read(),'the live link is off until it is wanted')
+# ---- gear with a random ending, and a window that survives an error
+L7,ns7=client(open(sv).read()); x=ns7.me.extra[8126]; ok(x and x.agi==20 and x.sta==19 and x.n=="Myrmidon's Breastplate of the Monkey",'random endings: only what the ending adds, and the full name')
+sl=next(z for z in get('character?char='+key_q)['slots'] if z['slot']==5); ok('Monkey' in sl['name']['en'],'the app shows the full name: '+sl['name']['en'])
+L7.execute('SlashCmdList.GEARCOMPASS("")'); W7=L7.globals().GearCompassFrame; tabs=lambda:[b for b in W7.kids.values() if b.kind=='Button' and b.shown and b.label and b.label.text]
+L7.execute('MOANED=0; function geterrorhandler() return function() MOANED=MOANED+1 end end'); keep=ns7.lootRows; ns7.lootRows=L7.eval('function() error("made to fail") end'); ns7.openDungeon()
+ok(len(tabs())>=3 and any('made to fail' in str(k.text) for k in W7.kids.values() if k.kind=='FontString') and L7.eval('MOANED')==1,'if the list fails, tabs and buttons stay, and the message says why')
+ns7.lootRows=keep; ns7.refresh(); ok(not any('made to fail' in str(k.text) for k in W7.kids.values() if k.kind=='FontString'),'and all is well once it works again')
 L6,ns6=client(open(sv).read()); ok(ns6.isLive(),'then the addon draws its strip')
 def frame():
     st=L6.globals().GearCompassStrip; W6,H6,b=580,28,bytearray(b'\x60'*(580*28)); k=list(st.kids.values()); ok(len(k)==384,'strip has all squares') if len(k)!=384 else None

@@ -24,6 +24,7 @@ local T = {
     mygoals = "All lists", nItems = "%d items", oneItem = "1 item", nHave = "%d of them owned", dungeons = "Dungeons and raids", goal = "on your list",
     nFor = "%d upgrades for %s", oneFor = "1 upgrade for %s", rated = "Specialization: %s", relaunch = "Start WoW again once to load the new look.",
     pending = "Unsent changes. Click “%s”.", livestate = "Live link to the app is on.",
+    fault = "Something went wrong here. Please send a screenshot of this message.\n\nGearCompass %s\n%s",
     liveOn = "Live link on: changes reach the app right away.",
     drops = "On your To Get list", got = "Got it, ticked off your list", gotHead = "Received", clear = "Take off list", clearTip = "Takes everything you have received off the list.", other = "Elsewhere", unknown = "Source arrives with the next sync",
     sortUps = "most upgrades", sortLevel = "level", sortName = "name", sort = "Sort: %s", noup = "no upgrades", upN = "%d upgrades", up1 = "1 upgrade", lv = "Level %d–%d", lv1 = "Level %d", raid = "Raid", inset = "In your set %s", have2 = "received", onN = "%d on your list",
@@ -51,6 +52,7 @@ local T = {
     mygoals = "Alle Listen", nItems = "%d Items", oneItem = "1 Item", nHave = "%d davon hast du schon", dungeons = "Dungeons und Raids", goal = "auf deiner Liste",
     nFor = "%d Upgrades für %s", oneFor = "1 Upgrade für %s", rated = "Spezialisierung: %s", relaunch = "Starte WoW einmal neu, damit der neue Look geladen wird.",
     pending = "Deine Änderungen sind noch nicht in der App. Klicke auf „%s“.", livestate = "Live-Verbindung zur App ist an.",
+    fault = "Hier ist etwas schiefgegangen. Schick bitte einen Screenshot von dieser Meldung.\n\nGearCompass %s\n%s",
     liveOn = "Live-Verbindung an: Änderungen kommen sofort in der App an.",
     drops = "Auf deiner To-Get-Liste", got = "Erhalten und abgehakt", gotHead = "Erhalten", clear = "Von Liste nehmen", clearTip = "Nimmt alles Erhaltene von der Liste.", other = "Anderswo", unknown = "Fundort kommt mit dem nächsten Abgleich",
     sortUps = "meiste Upgrades", sortLevel = "Stufe", sortName = "Name", sort = "Sortiert: %s", noup = "keine Upgrades", upN = "%d Upgrades", up1 = "1 Upgrade", lv = "Stufe %d–%d", lv1 = "Stufe %d", raid = "Raid", inset = "In deinem Set %s", have2 = "erhalten", onN = "%d auf deiner Liste",
@@ -616,6 +618,7 @@ function on.ADDON_LOADED(name)
   GearCompassDB = GearCompassDB or {}
   GearCompassDB.v = 1
   GearCompassDB.addon = C_AddOns and try(C_AddOns.GetAddOnMetadata, ADDON, "Version") or nil
+  ns.version = GearCompassDB.addon
   GearCompassDB.chars = GearCompassDB.chars or {}
   ns.app = GearCompass_AppData or {}
   buildIndex()

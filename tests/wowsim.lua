@@ -90,7 +90,7 @@ function GetPVPLifetimeStats() return 10, 0 end
 function GetInstanceInfo() return SIM.zone, SIM.zone and "party" or "none", 1, "", 5, 0, false, SIM.map end
 function GetInventoryItemID(_, s) return SIM.equip[s] end
 function GetInventoryItemLink(_, s) local i = SIM.equip[s]; return i and SIM_LINK(i) end
-function SIM_LINK(i) return "|cff1eff00|Hitem:" .. i .. (SIM.suffix[i] and "::::::::60:::::1:12761" or "::::::::60:::::") .. "|h[" .. (SIM.suffix[i] and SIM.suffix[i].name or "x") .. "]|h|r" end
+function SIM_LINK(i) return "|cff1eff00|Hitem:" .. i .. (SIM.suffix[i] and "::::::::60::::1:12761" or "::::::::60:::::") .. "|h[" .. (SIM.suffix[i] and SIM.suffix[i].name or "x") .. "]|h|r" end
 function LoggingCombat(v) if v == false or v and (SIM.t or 0) >= 10 then SIM.logging = v end; if v ~= nil then SIM.logcalls = (SIM.logcalls or 0) + 1 end return SIM.logging end
 C_ClassTalents = { GetActiveConfigID = function() return 7 end }
 C_Traits = { GetNodeInfo = function(_, n) return { ID = n, ranksPurchased = SIM.talents[n] or 0 } end }

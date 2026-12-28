@@ -268,7 +268,6 @@ end
 local function drawGoals()
   local n, all, have = 0, 0, 0
   local owned = ns.me.count or {}
-  if ns.me.cur and ns.me.cur ~= "" and not ns.knownList(ns.me.cur) then ns.me.cur = nil end
   for id, e in pairs(ns.list()) do
     if onList(e) then
       all = all + 1
@@ -466,60 +465,85 @@ local function look(b, on)
   b:SetEnabled(not on)
 end
 
+-- everything around the list. It comes first, so that tabs and buttons work even if the list can not be drawn.
+local function frame(goals)
+  if ns.me.cur and ns.me.cur ~= "" and not ns.knownList(ns.me.cur) then ns.me.cur = nil end
+  look(tabGoals, goals)
+  look(tabDungeon, not goals)
+  tabGoals.label:SetText(L.goals)
+  tabDungeon.label:SetText(L.dungeon)
+  syncBtn.label:SetText(L.sync)
+  backBtn.label:SetText("‹ " .. L.back)
+  clearBtn.label:SetText(L.clear)
+  local by = ns.order()
+  sortBtn.label:SetText(L.sort:format(by == "ups" and L.sortUps or by == "name" and L.sortName or L.sortLevel))
+  box.frame:SetShown(goals)
+  box.ph:SetText(L.search)
+  box.ph:SetShown(box:GetText() == "")
+  listBtn:SetShown(goals)
+  listBtn.label:SetText(ns.me.cur and listName(ns.me.cur) or L.all)
+  if goals then loMenu:Hide() else menu:Hide() end
+  hero.crest:SetShown(ns.media)
+  ns.crest(hero.crest, ns.me.class)
+  specBtn:Hide()
+  backBtn:Hide()
+  sortBtn:Hide()
+  clearBtn:Hide()
+  local spec = ns.spec()
+  if spec and not goals then
+    local lo = ns.loadout()
+    specBtn.label:SetText(lo.name and L.set:format(lo.name) or L.rated:format(spec[ns.lang()]))
+    specBtn:SetEnabled(#ns.loadouts() > 1)
+    specBtn:Show()
+  end
+end
+
+local function statusText(goals)
+  local specs = ns.specs()
+  if not ns.media then return L.relaunch
+  elseif ns.isLive and ns.isLive() then return L.liveOn
+  elseif ns.dirty then return L.pending:format(L.sync)
+  elseif ns.gearChanged() then return L.geared:format(L.sync)
+  elseif not goals and specs and UnitLevel("player") >= 60 and not specs.top then return L.stale
+  elseif goals and not next(ns.app.info or {}) and next(ns.list()) then return L.noapp:format(L.sync)
+  elseif goals and next(ns.me.skills or {}) and not next(ns.me.scanned or {}) then return L.openprof
+  elseif goals then
+    for id in pairs(ns.list()) do if not (ns.app.info and ns.app.info[id]) then return L.more end end
+  end
+  return ""
+end
+
+local told = {}
+-- one part of the window; if it fails, the rest still works, and the message says what to report
+local function part(f, ...)
+  local ok, a, b, c = pcall(f, ...)
+  if ok then return true, a, b, c end
+  local err = tostring(a)
+  if not told[err] and geterrorhandler then told[err] = true; pcall(geterrorhandler(), err) end
+  return false, L.fault:format(ns.version or "?", err)
+end
+
 function ns.refresh()
   if not win or not win:IsShown() then return end
   local goals = tab == "goals"
+  local fine, trouble = part(frame, goals)
   used = 0
-  local n, msg, shown
-  clearBtn:Hide()
-  if goals then n, msg = drawGoals() else n, msg, shown = drawDungeon() end
+  local ok, n, msg, shown = part(goals and drawGoals or drawDungeon)
+  if not ok then msg, n, shown, used = n, 0, nil, 0 end
   for i = (shown or 0) + 1, #cards do cards[i]:Hide() end
   for i = n + 1, #rows do rows[i]:Hide() end
+  if n == 0 then clearBtn:Hide() end
   for i = 1, n do -- the pointer is still there after a click
     if rows[i].lit and rows[i]:IsMouseOver() then rows[i].hl:Show() end
   end
   if edit.id and not (edit.row.id == edit.id and edit.row:IsShown() and ns.has(edit.id)) then edit:close() end
   content:SetHeight(math.max(1, used))
   scroll:to(scroll.at)
-  hint:SetText(msg)
-  look(tabGoals, goals)
-  look(tabDungeon, not goals)
-  tabGoals.label:SetText(L.goals)
-  tabDungeon.label:SetText(L.dungeon)
-  syncBtn.label:SetText(L.sync)
-  local specs, spec = ns.specs(), ns.spec()
-  box.frame:SetShown(goals)
-  listBtn:SetShown(goals)
-  listBtn.label:SetText(ns.me.cur and listName(ns.me.cur) or L.all)
-  if goals then loMenu:Hide() else menu:Hide() end
-  box.ph:SetText(L.search)
-  box.ph:SetShown(box:GetText() == "")
-  specBtn:SetShown(not goals and spec ~= nil)
-  if spec then
-    local lo = ns.loadout()
-    specBtn.label:SetText(lo.name and L.set:format(lo.name) or L.rated:format(spec[ns.lang()]))
-    specBtn:SetEnabled(#ns.loadouts() > 1)
-  end
-  backBtn:SetShown(not goals and (picked ~= nil or ns.here ~= nil and not browse and #ns.instancesOn(ns.here) > 0))
-  backBtn.label:SetText("‹ " .. L.back)
+  hint:SetText(fine and msg or trouble)
   sortBtn:SetShown(shown ~= nil)
-  local by = ns.order()
-  sortBtn.label:SetText(L.sort:format(by == "ups" and L.sortUps or by == "name" and L.sortName or L.sortLevel))
-  clearBtn.label:SetText(L.clear)
-  hero.crest:SetShown(ns.media)
-  ns.crest(hero.crest, ns.me.class)
-  msg = ""
-  if not ns.media then msg = L.relaunch
-  elseif ns.isLive and ns.isLive() then msg = L.liveOn
-  elseif ns.dirty then msg = L.pending:format(L.sync)
-  elseif ns.gearChanged() then msg = L.geared:format(L.sync)
-  elseif not goals and specs and UnitLevel("player") >= 60 and not specs.top then msg = L.stale
-  elseif goals and not next(ns.app.info or {}) and next(ns.list()) then msg = L.noapp:format(L.sync)
-  elseif goals and next(ns.me.skills or {}) and not next(ns.me.scanned or {}) then msg = L.openprof
-  elseif goals then
-    for id in pairs(ns.list()) do if not ns.app.info[id] then msg = L.more break end end
-  end
-  status:SetText(msg)
+  backBtn:SetShown(not goals and (picked ~= nil or not ok or ns.here ~= nil and not browse and #ns.instancesOn(ns.here) > 0))
+  local _, st = part(statusText, goals)
+  status:SetText(st)
 end
 
 local function onText(self)

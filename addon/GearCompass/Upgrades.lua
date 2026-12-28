@@ -98,7 +98,9 @@ local function rater()
   R.equip = equip
   local function extra(id)
     local x = 0
-    for k, v in pairs(me.extra and me.extra[id] or {}) do x = x + (spec.w[k] or 0) * v end
+    for k, v in pairs(me.extra and me.extra[id] or {}) do
+      if type(v) == "number" then x = x + (spec.w[k] or 0) * v end -- "n" is the full name
+    end
     return x
   end
   function R.val(id) local v = t[id]; return v and v[2] + extra(id) or extra(id), v and v[3] + extra(id) or extra(id) end
