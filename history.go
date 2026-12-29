@@ -221,7 +221,8 @@ type RunView struct {
 	Raid  bool       `json:"raid"`
 	Start int64      `json:"start"`
 	End   int64      `json:"end"`
-	Of    int        `json:"of"` // bosses there are
+	Of    int        `json:"of"`              // bosses on the route
+	Extra int        `json:"extra,omitempty"` // optional and rare ones killed on top
 	Down  int        `json:"down"`
 	Group []MateView `json:"group"`
 	Boss  []RunBoss  `json:"bosses"`
@@ -383,14 +384,17 @@ func (d *DB) runView(r *Run) RunView {
 		return at[bi]
 	}
 	for bi, b := range in.Bosses {
-		if b.Kind == "boss" && b.Encounter != 0 {
+		way := onRoute(in, b)
+		if way && b.Encounter != 0 {
 			v.Of++
 		}
 		for _, k := range r.Kills {
 			if int(k[0]) == b.Encounter && b.Encounter != 0 {
 				boss(bi, k[1])
-				if b.Kind == "boss" {
+				if way {
 					v.Down++
+				} else {
+					v.Extra++
 				}
 			}
 		}

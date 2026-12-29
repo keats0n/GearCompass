@@ -717,5 +717,20 @@ small.ran{color:var(--k8)!important}section.boss h2 .ran{color:var(--soft)}
 
 /* the chance of a run */
 .dcard .tags .ups small{display:block;font-weight:400;font-size:14px;line-height:1.2;color:#e8d9b0;text-align:right}.tiles .perrun{color:#e8d9b0}.herotext .big small{display:inline-block;margin-left:14px;font-size:17px;font-weight:400;color:#e8d9b0}.st.kill{color:var(--ok)!important}
-.byhand{font-size:15px;color:var(--soft);margin-top:6px!important}.byhand .linkish{color:var(--gold);font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.mid .byhand{text-align:left;font-size:15px;color:var(--soft);margin-top:6px!important}.byhand .linkish{color:var(--gold);font-size:15px;text-decoration:underline;text-underline-offset:3px}
 .find2 svg{fill:none}.solo .find2{display:none}
+.bisline{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:14px 0 18px}.bisline .meter{flex:1 1 320px;margin:0}
+@media(max-width:1080px){.top{gap:8px 9px;padding-inline:12px}.tabs{gap:2px;margin-left:2px}.tabs button{padding:7px 8px;font-size:17px}.top select{max-width:142px}.top .lang button{padding-inline:8px}}
+@media(max-width:870px){.top .brand{display:none}.tabs{margin:0;width:100%;justify-content:space-between}.tabs button{padding:6px 10px}}
+@media(max-width:620px){.tabs button{padding:6px 5px;font-size:15.5px}}
+/* the head of a page grows with its text, so a long name never runs under the back button or out of the picture */
+.hero,.hero:has(.art.real.in),.hero:has(.portrait){height:auto}
+.herotext{position:relative;inset:auto;min-height:211px;box-sizing:border-box}
+.hero:has(.art.real.in) .herotext,.hero:has(.portrait) .herotext{min-height:267px}
+.hero:has(>.back) .herotext{padding-top:62px}
+.herotext>:first-child{min-width:0}
+@container (max-width:780px){.herotext{flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:12px}.hero h1,[data-theme=folio] .main .hero h1{font-size:36px}.hero .right{align-items:flex-start;gap:8px}.hero .right .acts{margin-top:0}}
+@container (min-width:860.1px){.herotext:has(.portrait)>:first-child{max-width:calc(100% - 300px)}}
+@container (max-width:860px){.herotext .portrait{z-index:-1}}
+@container (max-width:860px){.herotext .portrait>span{display:none}}
+@media(max-width:820px){.side{max-height:36vh}}

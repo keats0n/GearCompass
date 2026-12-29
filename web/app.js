@@ -801,7 +801,7 @@ function tallyBox(T,all,seen,me){
 }
 function runCard(r,pick,open){
   const mins=Math.max(1,Math.round((r.end-r.start)/60)),mine=[...r.bosses.flatMap(b=>b.drops),...r.rest].filter(x=>x.me),rest=pick(r.rest),several=S.chars.length>1;
-  const facts=[r.of?t("rn_boss",{a:r.down,b:r.of}):"",mins>=60?t("rn_h",{h:Math.floor(mins/60),m:mins%60}):t("rn_min",{n:mins}),several?r.char.split("-")[0]:""].filter(Boolean).join(", ");
+  const facts=[r.of?t("rn_boss",{a:r.down,b:r.of})+(r.extra?" "+t("rn_extra",{n:r.extra}):""):"",mins>=60?t("rn_h",{h:Math.floor(mins/60),m:mins%60}):t("rn_min",{n:mins}),several?r.char.split("-")[0]:""].filter(Boolean).join(", ");
   return h("details.run",{open},h("summary",null,h("span.runpic",null,view2(r)),h("span.runname",null,h("b",null,N(r.name)),h("small",null,when(r.start))),h("small.facts",null,facts),h("span.won",{"aria-label":t("rn_mine")},mine.slice(0,6).map(x=>ico(x.id,x.q,x.slot,"s")))),
     h("div.runbody",null,r.group.length>1?h("p.mates",null,r.group.map(m=>mate(m.name,m.class))):null,
       r.bosses.map(b=>{const l=pick(b.drops);return h("section",null,h("h3",null,face(b.look,b.kind,"s"),N(b.name)||t("rn_boss1"),h("small",null,when(b.t,"time"))),l.length?h("ul",null,l.map(x=>dropRow(x))):h("p.lnone",null,t(b.drops.length?"rn_notme":"rn_nodrop")))}),
@@ -819,7 +819,7 @@ function instSide(){
 const unit=u=>t("u_"+u);
 function dungeon(){
   const i=inst,c=S.chars.find(x=>x.key===S.char);
-  const n=i.bosses.filter(b=>b.kind==="boss").length,facts=[i.zone?N(i.zone):"",i.raid?t("raids",{n:i.size.join("/")}):levels(i),n?t(n===1?"i_boss1":"i_bosses",{n}):""].filter(Boolean).join(", ");
+  const n=i.bosses.filter(b=>b.kind==="boss"&&!b.opt).length,opt=i.bosses.filter(b=>b.opt).length,facts=[i.zone?N(i.zone):"",i.raid?t("raids",{n:i.size.join("/")}):levels(i),n?t(n===1?"i_boss1":"i_bosses",{n})+(opt?" "+t("rn_extra",{n:opt}):""):""].filter(Boolean).join(", ");
   const reqs=i.reqs.filter(r=>r.s!=="ok"),out=[hero(SCENE[i.map]||"keep",[h("h1",null,N(i.name)),h("p.sub",null,S.here===i.key?h("span.hereB",null,t("i_hereB")):null,facts),c?h("p.big",null,i.total?t(i.total===1?"i_total1":"i_total",{n:i.total}):c.level<i.min?t("i_later",{n:i.min}):t("i_none"),i.avg?h("small",{title:t("ch_how")},perRun(i)):null):null],
     h("div.right",null,h("div.acts",null,h("button.btn.prime",{onclick(){liveKey=i.key;go("live")}},t("lv_map")),i.tally?h("button.btn",{onclick(){go("dungeons","@runs:"+i.key)}},t("rn_yours",{n:i.tally.runs})):null),c?loSeg():null),i)];
   if(!c)return [out,h("p.lead",null,t("i_nochar"))];
@@ -831,7 +831,7 @@ function dungeon(){
   const bn=b=>b.kind==="trash"?t("trashname"):b.kind==="shared"?t("shared"):N(b.name);
   const had=(b,x)=>{const k=b.enc||(b.kind==="trash"||b.kind==="shared"?0:-1-i.bosses.indexOf(b)),n=i.tally&&i.tally.items[k]&&i.tally.items[k][x.id];return n?h("small.ran",null,t(n.mine?"rn_hadme":"rn_had",{n:n.n,x:since(n.last)})):null};
   let body;
-  if(ord==="boss")body=[bosses.map(({b,l},k)=>h("section.boss",{id:"b"+k},h("h2",null,face(b.look,b.kind),bn(b),b.kind==="rare"?h("span.st.note",null,t("rare")):null,b.chance?h("span.st.note.kill",{title:t("ch_killS")},t("ch_kill",{p:about(b.chance)})):null,i.tally&&i.tally.kills[b.enc]?h("span.st.note.ran",null,t("rn_kills",{n:i.tally.kills[b.enc]})):null),h("ul",null,l.map(x=>loot(x,i.unit,"",had(b,x)))))),
+  if(ord==="boss")body=[bosses.map(({b,l},k)=>h("section.boss",{id:"b"+k},h("h2",null,face(b.look,b.kind),bn(b),b.kind==="rare"||b.opt?h("span.st.note",null,t(b.opt?"i_opt":"rare")):null,b.chance?h("span.st.note.kill",{title:t("ch_killS")},t("ch_kill",{p:about(b.chance)})):null,i.tally&&i.tally.kills[b.enc]?h("span.st.note.ran",null,t("rn_kills",{n:i.tally.kills[b.enc]})):null),h("ul",null,l.map(x=>loot(x,i.unit,"",had(b,x)))))),
     qs.length?h("details.quests",{open:!bosses.length},h("summary",null,h("b",null,t("i_quests")),h("span",null,t(qs.length===1?"i_q1":"i_qn",{n:qs.length}))),qs.map(({q,l})=>h("section.boss",null,h("h2",null,face(q.step.start&&q.step.start[0].look,"quest"),h("button.linkish",{onclick(){openQuest(q.step.id)}},N(q.step.name))),
       h("p.sub",null,[t("q_"+q.step.s),q.step.start?t("q_start")+" "+brief(q.step.start[0]):"",q.left?t(q.left===1?"i_left1":"i_left",{n:q.left}):""].filter(Boolean).join(", ")),h("ul",null,l.map(x=>loot(x,i.unit)))))):null];
   else{
@@ -874,15 +874,14 @@ function quickPage(){
 function bisPage(){
   const b=bis,cls=b.all.find(x=>x.class===b.class),sl=b.slots.filter(s=>!F.slots.length||F.slots.includes(s.slot==="offhand"?"weapon":s.slot));
   const ask=v=>{Object.assign(bisAsk,v);go("bis")};
-  const want=b.slots.flatMap(s=>s.items.filter(i=>i.pick&&i.state!=="owned"&&!i.goal).map(i=>i.id));
+  const want=sl.flatMap(s=>s.items.filter(i=>i.pick&&i.state!=="owned"&&!i.goal).map(i=>i.id));
   const got=b.slots.reduce((n,s)=>n+s.items.filter(i=>i.pick&&i.state==="owned").length,0),all=b.slots.reduce((n,s)=>n+s.items.filter(i=>i.pick).length,0);
   const how=x=>x.state==="owned"?h("span.have",null,t("have_it")):x.way?(x.way.block?t("b_"+x.way.block):line(x.way)):t("g_unknown");
   return [hero("arcane",h("div.who",null,crest(b.class,"m"),h("div",null,h("h1",null,t("bis")),h("p.sub",null,t("b_sub")))),
       h("div.seg",{role:"group","aria-label":t("b_phase")},[0,1].map(p=>h("button",{"aria-pressed":bisAsk.phase===p,onclick(){ask({phase:p})}},t("b_p"+p))))),
     h("div.bar",null,pickList(t("b_class"),b.all.map(x=>[x.class,t("cls")[x.class]]),b.class,v=>ask({cls:+v,build:""})),pickList(t("c_spec"),cls.builds.map(x=>[x.id,N(x.name)]),b.build,v=>ask({cls:b.class,build:v})),slotBar(),
-      F.slots.length?h("button.btn",{onclick(){setF({slots:[]})}},t("f_clear")):null,
-      b.mine&&want.length?h("span.end",null,h("button.btn.prime",{onclick(){change("add",want)}},t(want.length===1?"b_goal1":"b_goal",{n:want.length}))):null),
-    b.mine?meter(got,all,t("b_have",{a:got,n:all}),"xp"):null,
+      F.slots.length?h("button.btn",{onclick(){setF({slots:[]})}},t("f_clear")):null),
+    b.mine?h("div.bisline",null,meter(got,all,t("b_have",{a:got,n:all}),"xp"),want.length?h("button.btn.prime",{onclick(){change("add",want)}},t(want.length===1?"b_goal1":"b_goal",{n:want.length})):null):null,
     h("div.panel",null,sl.map(s=>{const p=s.items.filter(i=>i.pick),a=s.items.filter(i=>!i.pick);
       return h("section.bis",null,h("b",null,t("grp")[s.slot]),h("div",null,p.map(x=>h("div.pick",{class:"g"+x.q},named(x,h("small",null,how(x))),plus(x.id,S.items.some(i=>i.id===x.id),N(x.name)))),
         a.length?h("details.alts",{open:!p.length},h("summary",null,t(a.length===1?"b_alt1":"b_alt",{n:a.length})),a.map(x=>h("div.pick",null,named(x,h("small",null,how(x)),"s"),plus(x.id,S.items.some(i=>i.id===x.id),N(x.name))))):null))})),

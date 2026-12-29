@@ -27,6 +27,10 @@ Neue Itemdaten holt sie ohne Klick. Fehlende deutsche Namen lädt sie von Wowhea
 
 WoW schreibt Addon-Daten nur bei `/reload` oder beim Ausloggen auf die Festplatte. Deshalb lädt „Mit App abgleichen“ das Interface neu. Was die App daraus berechnet, zum Beispiel deine Upgrades je Dungeon, kommt oft erst beim nächsten Abgleich ins Spiel.
 
+## Chance pro Run
+
+Zu jedem Dungeon steht, wie viele Upgrades ein Run im Schnitt für dich droppt, oder die Chance darauf, wenn es meist höchstens eins ist. Grundlage sind die Drops, die Spieler bisher erfasst haben. Weil das bei manchen Bossen erst wenige Kills sind, rückt die App solche Werte in Richtung einer gleichmäßigen Verteilung. Rares und optionale Bosse zählen so oft mit, wie sie in echten Runs gelegt wurden. Set-Tokens fehlen in der Rechnung, und ob du den Wurf gewinnst, weiß die App auch nicht.
+
 ## Runs & Loot
 
 Das Addon schreibt in jedem Dungeon und Raid mit, wann welcher Boss lag, was ab grüner Qualität gedroppt ist und wer es bekommen hat. Die Historie findest du unter „Dungeons“ bei „Runs & Loot“. Sie liegt nur auf deinem PC (`history.json` neben den Einstellungen), und jeden Run kannst du dort löschen. Ob WoW alles verrät, hängt vom Spiel ab: Hält es einen Gewinner geheim, bleibt das Feld leer.
@@ -68,6 +72,8 @@ Einstellungen liegen unter `%AppData%\GearCompass`.
 
 Windows warns on first start because the file is not signed: “More info”, then “Run anyway”.
 WoW only writes addon data to disk on `/reload` or logout, which is why syncing reloads the interface.
+
+Every dungeon shows how many upgrades a run drops for you on average, or the chance of one. This is based on the drops players have recorded so far, sometimes from only a few kills. Rares and optional bosses count as often as they were killed in real runs, set tokens are left out, and winning the roll is up to you.
 
 In every dungeon and raid the addon notes when each boss went down, what dropped (green or better) and who got it. The history is under “Dungeons”, “Runs & loot”. It stays on your PC, and you can delete any run there.
 

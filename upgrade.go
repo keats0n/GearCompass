@@ -457,7 +457,8 @@ type LootBoss struct {
 	Look   int        `json:"look,omitempty"`
 	Kind   string     `json:"kind"`
 	Seen   int        `json:"seen"`
-	Chance float64    `json:"chance"` // that a kill drops an upgrade
+	Opt    bool       `json:"opt,omitempty"` // off the route
+	Chance float64    `json:"chance"`        // that a kill drops an upgrade
 	Items  []LootItem `json:"items"`
 }
 type LootQuest struct {
@@ -484,7 +485,6 @@ type InstSum struct {
 	Goals  int        `json:"goals"`
 	Fit    int        `json:"fit"`           // 0 fits the level, 1 too low, 2 too high
 	Top    []LootItem `json:"top,omitempty"` // the best of it, for the card
-	Bosses int        `json:"bosses"`
 	Chance float64    `json:"chance"`
 	Avg    float64    `json:"avg"`
 }
@@ -593,6 +593,7 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst, all bool) *InstView {
 			}
 		}
 		sortLoot(x.Items)
+		x.Opt = b.Kind == "boss" && !onRoute(in, b)
 		if b.Kind == "boss" || b.Kind == "rare" {
 			p, _ := d.chanceOf(in, bi, upgradeFor(r))
 			x.Chance = round2(p)
@@ -666,11 +667,6 @@ func (d *DB) instList(c *Char, r *Rater) []InstSum {
 			if i < 4 {
 				x, _ := d.lootItem(r, c, id, 0)
 				s.Top = append(s.Top, x)
-			}
-		}
-		for _, b := range in.Bosses {
-			if b.Kind == "boss" {
-				s.Bosses++
 			}
 		}
 		p, a := d.runChance(in, upgradeFor(r))
