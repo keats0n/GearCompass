@@ -24,7 +24,7 @@ const cornerW, cornerH = 384*2 + 4, 4*6 + 4
 func (a *App) watchStrip() {
 	var c *corner
 	var s strip
-	lastSent, seen := time.Time{}, time.Now()
+	lastSent, seen, missed := time.Time{}, time.Now(), time.Duration(0)
 	for {
 		a.mu.Lock()
 		on := !a.cfg.NoLive
@@ -56,17 +56,22 @@ func (a *App) watchStrip() {
 		}
 		f, ok := s.reader.read(px, cornerW, cornerH)
 		if !ok {
-			a.drawBig()
+			wait := 60 * time.Millisecond
 			if time.Since(seen) > 5*time.Second { // outside of dungeons there is nothing to read
-				time.Sleep(400 * time.Millisecond)
-			} else {
-				time.Sleep(60 * time.Millisecond)
+				wait = 400 * time.Millisecond
 			}
+			if c.front() { // nothing lies over the game
+				missed += wait
+			}
+			if missed > 20*time.Second {
+				a.drawBig()
+			}
+			time.Sleep(wait)
 			continue
 		}
 		ch := s.feed(f)
 		now := time.Now()
-		seen = now
+		seen, missed = now, 0
 		a.mu.Lock()
 		if s.reader.cols == 384 && !a.cfg.Thin {
 			a.cfg.Thin = true

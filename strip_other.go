@@ -16,6 +16,8 @@ type corner struct{ w, h int }
 
 func newCorner(w, h int) *corner { return &corner{w, h} }
 
+func (c *corner) front() bool { return true }
+
 func (c *corner) grab() ([]byte, bool) {
 	b, err := os.ReadFile(stripFile)
 	if stripFile == "" || err != nil {

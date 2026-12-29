@@ -1040,8 +1040,8 @@ function bossPanel(){
   const good=items.filter(x=>x.goal||x.gain&&!x.beaten),rest=items.filter(x=>!good.includes(x)),u=liveI&&liveI.unit;
   const row=x=>h("li",{class:"g"+x.q+(x.goal?" goal":good.includes(x)?" up":"")},named(x,h("small",null,[x.goal?h("span.flag0",null,t("i_isgoal")):null,x.gain&&!x.beaten?h("span.gain",null,"+"+nf(x.gain.v,1)+" "+unit(u)):x.goal?null:t("slot")[x.slot]||"",x.chance?h("span",null,pc(x.chance)):null]),"s"),plus(x.id,listed(x.id),N(x.name),true));
   return h("section.lboss",{class:"is-"+s},h("p.state",null,h("i"),t("ls_"+s)),figure(z.look,z.k,true),h("h2",null,N(z.name)),z.note&&N(z.note)?h("p.lnote",null,N(z.note)):null,
-    good.length?h("ul.lloot",null,good.map(row)):h("p.lnone",null,t(real()?"ll_none":"ll_all")),
-    rest.length?h("details",{open:!good.length},h("summary",null,t("ll_rest",{n:rest.length})),h("ul.lloot",null,rest.map(row))):null);
+    good.length?h("section.lups",null,h("h3",null,t("ll_ups"),h("span",null,String(good.length))),h("ul.lloot",null,good.map(row))):h("p.lnone",null,t(real()?"ll_none":"ll_all")),
+    rest.length?h("details.lrest",{open:restOpen,ontoggle(e){restOpen=e.target.open;try{localStorage.gcRest=restOpen?"1":"0"}catch{}}},h("summary",null,t(real()?"ll_rest":"ll_rest0"),h("span",null,String(rest.length))),h("ul.lloot",null,rest.map(row))):null);
 }
 function showInList(k){ // without moving the page
   const e=LP.list[k],l=e&&LP.scroll;if(!l||l.scrollHeight<=l.clientHeight+1)return;
@@ -1064,7 +1064,7 @@ function liveUpdate(force){
   LP.dots.replaceChildren(...(on&&v.group||[]).filter(g=>g.f===f.id).map(g=>{const i=h("i");i.style.left=g.x*100+"%";i.style.top=g.y*100+"%";return i}));
   const all=planD.stops.filter(z=>z.k==="boss"),n=all.filter(isDown).length;
   LP.count.replaceChildren(t("ll_count",{a:n,b:all.length}));LP.bar.style.width=all.length?100*n/all.length+"%":"0";
-  LP.room.replaceChildren(on&&v.room?N(v.room):"",on&&P&&P.exact&&P.age>8?h("small",null," "+t("ll_age",{n:P.age})):on&&P&&!P.exact?h("small",null," "+t(v.guess?"ll_guess":"ll_about")):"");
+  LP.room.replaceChildren(on&&v.room?N(v.room):"",on&&P&&P.exact&&P.age>8?h("small",null," "+P.age<120?t("ll_age",{n:P.age}):t("ll_agem",{n:Math.floor(P.age/60)})):on&&P&&!P.exact?h("small",null," "+t(v.guess?"ll_guess":"ll_about")):"");
   const run=on&&v.run,got=run?[...run.bosses.slice().reverse().flatMap(b=>b.drops),...run.rest]:[],dk=JSON.stringify([lang,got.map(x=>[x.id,x.t,x.who,x.roll,listed(x.id)])]);
   if(dk!==LP.dropKey){LP.dropKey=dk;LP.drops.hidden=!got.length;LP.drops.replaceChildren(h("h3",null,t("rn_live"),h("span",null,String(got.length))),h("ul",null,got.map(x=>dropRow(x))))}
   const roll=on||!planD?v.loot||[]:[];
@@ -1072,6 +1072,13 @@ function liveUpdate(force){
   if(roll.join()!==LP.rolls){LP.rolls=roll.join();LP.roll.replaceChildren(h("b",null,t("ll_roll")),...roll.map(id=>{const x=liveI&&liveI.bosses.flatMap(b=>b.items).find(i=>i.id===id);const it=S.items.find(i=>i.id===id);return x||it?h("span",{class:listed(id)?"goal":""},named(x||it,listed(id)?h("small",null,t("i_isgoal")):null,"s")):null}).filter(Boolean))}
 }
 const floorTabs=()=>planD.floors.length<2?[]:planD.floors.map(f=>h("button",{"aria-pressed":LP.floor===f.id,onclick(){liveF=f.id===(mine()&&liveV.pos&&liveV.pos.f)?0:f.id;floorMap();LP.tabs.replaceChildren(...floorTabs());liveUpdate()}},N(f.name)));
+// what the upgrades on the map and in the list are for: worn gear or one of the saved sets, and which specialization
+function upsFor(){
+  if(!real()||!S.los.length)return null;
+  const sets=S.los.some(l=>l.set),name=l=>l.set?`${N(l.name)} (${N(l.spn)})`:sets&&l.key===""?`${t("lo_worn")} (${N(l.spn)})`:N(l.spn);
+  return h("label.lopick",null,h("span",null,t("lo_for")),pickList(t("lo_for"),[...S.los.map(l=>[l.key,name(l)]),...S.others.map(o=>[o.key,N(o.name)])],S.lo,k=>pickLo((S.los.find(l=>l.key===k)||{}).on?"":k)));
+}
+let restOpen=true;try{restOpen=localStorage.gcRest!=="0"}catch{}
 function conn(){ // how good the connection to the game is
   const v=liveV,s=!v.on?"off":v.strip?"good":!v.game?"nogame":v.inst||v.always?"nostrip":"wait";
   return h("div.conn",{class:s},h("i"),h("span",null,t("lc_"+s)),v.log&&!v.strip&&v.inst?h("small",null,t("lc_log")):null);
@@ -1080,7 +1087,7 @@ async function setLive(on){await api("settings",{live:on});await load();if(on)to
 function livePage(){
   if(!liveV)return null;
   const pickD=h("label.lopick",null,h("span",null,t("ll_dun")),pickList(t("ll_dun"),[["",liveV.inst?t("ll_auto",{x:N((insts0().find(i=>i.key===liveV.inst)||{}).name)}):t("ll_wait")],...insts0().slice().sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)).map(i=>[i.key,N(i.name)])],liveKey||"",async k=>{liveKey=k||null;await fetchView();draw()}));
-  const head=h("header.lhead",null,h("div",null,h("h1",null,planD&&liveI?N(liveI.name):t("live"))),pickD,conn());
+  const head=h("header.lhead",null,h("div",null,h("h1",null,planD&&liveI?N(liveI.name):t("live"))),pickD,upsFor(),conn());
   const help=liveV.on&&!liveV.strip&&liveV.game&&liveV.inst?h("div.lhelp.small",null,h("p",null,t("lh_nostrip"))):null;
   LP=null;
   if(!planD)return h("div.livewrap",null,head,help,h("div.lempty",null,h("h2",null,t("ll_emptyH")),h("p",null,t("ll_empty")),h("div.cards",null,insts0().filter(i=>i.ups&&i.fit!==2).sort(bestFirst).slice(0,6).map(i=>h("button.dcard",{async onclick(){liveKey=i.key;await fetchView();draw()}},view2(i),h("span.txt",null,h("b",null,N(i.name)),h("small",null,levels(i))))))));
@@ -1102,6 +1109,10 @@ function livePage(){
   return page;
 }
 
+// the popout and the app show upgrades for the same specialization
+addEventListener("storage",e=>{if(e.key!=="gcLo"||!S)return;const k=loOf(S.char);if(k!==lo){lo=k;load()}});
+// a button clicked with the mouse keeps the focus, and gets a frame as soon as any key is pressed, even for a screenshot
+document.addEventListener("click",e=>{const f=document.activeElement;if(e.detail>0&&f&&(f.tagName==="BUTTON"||f.tagName==="SUMMARY"))f.blur()});
 const es=new EventSource("/api/events"+(solo?"?solo":""));
 let was=false,namesT=0,cameFrom=-1;
 function liveOpen(){ // someone typing in this window is not interrupted, but the map comes as soon as they are done

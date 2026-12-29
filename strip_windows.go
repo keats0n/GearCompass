@@ -16,6 +16,7 @@ var (
 	getWindowText     = user32p.NewProc("GetWindowTextW")
 	isWindowVisible   = user32p.NewProc("IsWindowVisible")
 	isIconic          = user32p.NewProc("IsIconic")
+	getForeground     = user32p.NewProc("GetForegroundWindow")
 	getClientRect     = user32p.NewProc("GetClientRect")
 	clientToScreen    = user32p.NewProc("ClientToScreen")
 	getDC             = user32p.NewProc("GetDC")
@@ -68,6 +69,12 @@ var onWindow = syscall.NewCallback(func(h, _ uintptr) uintptr {
 	}
 	return 1
 })
+
+// front: the player has the game in front of everything else.
+func (c *corner) front() bool {
+	h, _, _ := getForeground.Call()
+	return c.hwnd != 0 && h == c.hwnd
+}
 
 // grab copies the upper left corner of the game's window from the screen, the blue of it. game is false if there is no such window.
 func (c *corner) grab() (px []byte, game bool) {

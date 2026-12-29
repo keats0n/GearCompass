@@ -237,6 +237,10 @@ def frame():
         g=int(c.set['SetColorTexture'][3]*255+.5); X,Y,n=int(c.points[1][2]),int(-c.points[1][3]),int(c.set['SetSize'][1])
         for y in range(n): o=(Y+y)*W6+X; b[o:o+n]=bytes([g])*n
     open(STRIP+'.t','wb').write(b); os.replace(STRIP+'.t',STRIP)
+X=get('state?char='+key_q); ok({l['spec'] for l in X['los']}|{o['key'][1:] for o in X['others']}=={'elemental','enhancement','restoration'},'upgrades can be shown for every specialization of the class: '+str([l['key'] for l in X['los']]+[o['key'] for o in X['others']]))
+if not SERVE:
+    ok([get('instance?all=1&key=Scholomance&char='+key_q+'&lo='+k)['unit'] for k in ('','2','@elemental','@none')]==['ap','heal','sp','ap'],'and each rates in its own way')
+    X=get('state?char='+key_q+'&lo=@elemental'); ok(X['lo']=='@elemental' and X['others']==[] and X['los'][-1]['spn']['de']=='Elementar','the chosen one is among the others then')
 dots=lambda L:[(c.points[1][2],-c.points[1][3],c.set['SetSize'][1],tuple(c.set['SetColorTexture'].values())[:2]) for c in L.globals().GearCompassStrip.kids.values()]
 ok(dots(L6)==[(i,0,1,(0,0)) for i in range(384)],'the strip is a line of dark blue dots, one pixel high')
 post('settings',{'big':True}); L8,ns8=client(open(sv).read()); ok(dots(L8)[383][:3]==(95*3,3*3,3),'and larger where that can not be read'); post('settings',{'big':False}); ok('big = false' in open(f'{ad}/AppData.lua').read(),'which can be taken back')

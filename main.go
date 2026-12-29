@@ -382,9 +382,9 @@ func (a *App) state(key, lo string) map[string]any {
 			items = append(items, v)
 		}
 	}
-	los, chosen := []loView{}, ""
+	los, others, chosen := []loView{}, []any{}, ""
 	if c != nil {
-		l := a.loadouts(c)
+		l := a.options(c, lo)
 		for _, x := range l {
 			v := loView{x.Key, x.label(), x.Name != "", x.Icon, x.On, x.Auto, x.Gone, x.b.ID, nm(x.b.N, x.b.De), nil}
 			if x.guess != nil {
@@ -393,11 +393,14 @@ func (a *App) state(key, lo string) map[string]any {
 			}
 			los = append(los, v)
 		}
+		for _, b := range a.db.others(c, l) {
+			others = append(others, map[string]any{"key": "@" + b.ID, "name": nm(b.N, b.De)})
+		}
 		if p := pickLoadout(l, lo); p != nil {
 			chosen = p.Key
 		}
 	}
-	return map[string]any{"los": los, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
+	return map[string]any{"los": los, "others": others, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
 		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "live": !a.cfg.NoLive, "popout": a.cfg.Popout, "big": a.cfg.Big, "liveAlways": a.cfg.LiveAlways, "auto": !a.cfg.NoAuto, "strip": time.Since(a.live.strip) < 5*time.Second, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
@@ -458,7 +461,7 @@ func (a *App) routes(port string) http.Handler {
 	view("/api/state", func(r *http.Request) any { return a.state(r.URL.Query().Get("char"), r.URL.Query().Get("lo")) })
 	// chosen is the gear and specialization the window looks at; empty if the class is unknown
 	chosen := func(r *http.Request, c *Char) *Loadout {
-		if l := pickLoadout(a.loadouts(c), r.URL.Query().Get("lo")); l != nil {
+		if l := pickLoadout(a.options(c, r.URL.Query().Get("lo")), r.URL.Query().Get("lo")); l != nil {
 			return l
 		}
 		return &Loadout{}

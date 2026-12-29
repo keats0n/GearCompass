@@ -154,7 +154,7 @@ func (a *App) serveTip(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out["gain"], out["owned"] = gs, c.has(id)
-		if l := pickLoadout(a.loadouts(c), q.Get("lo")); l != nil && l.r != nil { // what is worn in its place
+		if l := pickLoadout(a.options(c, q.Get("lo")), q.Get("lo")); l != nil && l.r != nil { // what is worn in its place
 			over := 0
 			if g, ok := l.r.gain(id); ok {
 				over = g.Over

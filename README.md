@@ -33,7 +33,7 @@ Das Addon schreibt in jedem Dungeon und Raid mit, wann welcher Boss lag, was ab 
 
 ## Live-Karte
 
-Unter „Live“ zeigt die App den Dungeon, in dem du bist: Karte, Route, Bosse, deine Position und den möglichen Loot.
+Unter „Live“ zeigt die App den Dungeon, in dem du bist: Karte, Route, Bosse, deine Position und den möglichen Loot. Oben wählst du, für welche Spezialisierung die Upgrades gelten.
 
 Betrittst du einen Dungeon oder Raid, öffnet sich die Seite von selbst, und beim Verlassen landest du wieder dort, wo du vorher warst. Läufst du als Geist zurück, bleibt sie stehen. In den Einstellungen kannst du das abschalten oder das Livedungeon-Popout wählen: Dann kommt die Karte in einem eigenen Fenster, zum Beispiel auf dem zweiten Bildschirm, und die App bleibt auf ihrer Seite.
 

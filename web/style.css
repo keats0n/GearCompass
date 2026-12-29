@@ -549,7 +549,7 @@ button.portrait:hover{background:var(--hover)}button.portrait:hover b{text-decor
 .conn{display:flex;align-items:center;gap:8px;color:var(--soft)}.conn i{width:11px;height:11px;border-radius:50%;background:#8b7c62}.conn.good{color:var(--ok)}.conn.good i{background:#76e05f;box-shadow:0 0 9px #76e05f}.conn.nostrip i,.conn.nogame i{background:#ffb02e}
 .conn small{color:var(--soft)}
 .lhelp{display:grid;grid-template-columns:1fr auto;gap:10px 30px;align-items:center;border:1px solid var(--brass);border-radius:7px;background:var(--in);padding:16px 22px;margin-bottom:16px}
-.lhelp h2{font:700 21px var(--head);color:var(--gold)}.lhelp p{color:var(--soft);max-width:88ch;margin-top:5px}.lhelp.small{padding:9px 16px;border-left:4px solid #ffb02e}.lhelp.small p{margin:0}
+.lhelp h2{font:700 21px var(--head);color:var(--gold)}.lhelp p{color:var(--soft);max-width:88ch;margin-top:5px}.lhelp.small{padding:9px 16px;border-left:4px solid #ffb02e}.lhelp.small p{margin:0;max-width:none}
 .lempty h2{font:700 24px var(--head);color:var(--gold);margin-top:20px}.lempty>p{color:var(--soft)}
 .lgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,390px);gap:20px;align-items:start}
 .lmap{position:relative;flex:1;min-height:300px;overflow:hidden;border-radius:8px;border:2px solid #8a6529;box-shadow:0 0 0 1px #000,0 10px 28px #000a;background:radial-gradient(120% 100% at 50% 40%,#241c14,#0a0806);touch-action:none}
@@ -692,3 +692,25 @@ small.ran{color:var(--k8)!important}section.boss h2 .ran{color:var(--soft)}
 .ldrops h3{font-size:17px}.ldrops ul{display:grid;gap:2px}
 @media(max-width:900px){details.run>summary{grid-template-columns:84px 1fr 22px}.runpic{width:84px;height:74px;grid-row:1/3}.run .facts{grid-column:2}.run .won{display:none}.run section ul{grid-template-columns:1fr}}
 .llist b small{display:block;font:400 14px/1.2 var(--sans);color:var(--soft)}
+
+/* live page: what the upgrades are for, and the loot in two parts */
+.lhead select{max-width:330px;text-overflow:ellipsis}
+.lups{text-align:left;margin-top:14px}
+.lups h3,.lrest>summary{display:flex;align-items:center;gap:8px;font:700 18px/1.2 var(--head);padding:6px 10px;border-radius:5px;margin:0}
+.lups h3{color:#a9f58f;background:linear-gradient(90deg,#2f6a1f99,#2f6a1f1f)}.lups h3 span,.lrest>summary span{margin-left:auto;font:400 15px var(--sans)}
+.lboss details.lrest{margin-top:16px;padding-top:14px;border-top:1px solid #6d4f22}
+.lboss .lrest>summary{color:#d9c79c;background:linear-gradient(90deg,#6b4a1866,#6b4a1812);list-style:none}.lrest>summary::-webkit-details-marker{display:none}
+.lrest>summary::before{content:"";width:0;height:0;border:5px solid transparent;border-left:7px solid currentColor;transform-origin:3px 50%}.lrest[open]>summary::before{transform:rotate(90deg)}
+.lups .lloot,.lrest .lloot{margin-top:6px}
+[data-theme=folio] .lups h3{color:#1b5212;background:linear-gradient(90deg,#5c9a3f66,#5c9a3f14)}[data-theme=folio] .lboss .lrest>summary{color:#5a3a16;background:linear-gradient(90deg,#8c5a2440,#8c5a240d)}
+@media(max-height:1080px){.lboss .figure{width:210px;height:180px}}
+/* not enough room for panel and list side by side: the picture goes next to the name, so the loot is in sight */
+@container (max-width:1749.9px){
+.lboss{display:grid;grid-template-columns:104px minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:14px;text-align:left;padding:12px 14px}
+.lboss>.figure{grid-column:1;grid-row:1/4;width:104px;height:104px;margin:0}
+.lboss>.state,.lboss>h2,.lboss>.lnote{grid-column:2}.lboss>.state{grid-row:1;justify-self:start}.lboss>h2{grid-row:2;font-size:22px}.lboss>.lnote{grid-row:3;margin-top:3px!important;font-size:15px;line-height:1.35}
+.lboss>.lups,.lboss>.lrest,.lboss>.lnone{grid-column:1/-1}.lups{margin-top:10px}.lboss details.lrest{margin-top:12px;padding-top:12px}
+.lright{grid-template-rows:fit-content(64%) minmax(0,1fr)}
+.conn small{display:none}}
+@container (max-width:1300px){.lhead>.lopick:first-of-type>span{display:none}.lhead h1{font-size:29px}.lhead select{max-width:260px}.lhead{gap:8px 16px;padding:12px 0 10px}.lbar .seg button{padding:6px 9px}.lbar .btn{padding:6px 10px}.lbar{gap:8px}}
+@media(max-width:1180px){.brand{font-size:0;gap:0}}

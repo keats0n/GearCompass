@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,7 +20,7 @@ type GearSet struct {
 
 // Loadout is what upgrades are worked out for: the gear on the character or a saved set, seen by one specialization.
 type Loadout struct {
-	Key   string // "" worn, "2" worn, for the second specialization, "=name" a saved set
+	Key   string // "" worn, "2" worn, for the second specialization, "=name" a saved set, "@id" worn, for any other one
 	Name  string // of the set
 	Icon  int
 	On    bool    // this is what the character wears
@@ -153,6 +154,33 @@ func (d *DB) loadouts(c *Char, specs [2]string, sets map[string]string) []*Loado
 		out = append(out, &Loadout{Key: "2", b: b[1], r: d.rater(c, b[1])})
 	}
 	return out
+}
+
+// others are the specializations of the class that none of the loadouts is for.
+func (d *DB) others(c *Char, l []*Loadout) (out []*gBuild) {
+	cl := d.class(c.Class)
+	if cl == nil {
+		return
+	}
+	for _, b := range cl.Builds {
+		if !slices.ContainsFunc(l, func(x *Loadout) bool { return x.b == b }) {
+			out = append(out, b)
+		}
+	}
+	return
+}
+
+// options are the loadouts, and one more if key asks for a specialization that is not among them.
+func (a *App) options(c *Char, key string) []*Loadout {
+	l := a.loadouts(c)
+	if id, ok := strings.CutPrefix(key, "@"); ok {
+		for _, b := range a.db.others(c, l) {
+			if b.ID == id {
+				l = append(l, &Loadout{Key: key, b: b, r: a.db.rater(c, b)})
+			}
+		}
+	}
+	return l
 }
 
 // pickLoadout: the chosen one, or what the character wears.
