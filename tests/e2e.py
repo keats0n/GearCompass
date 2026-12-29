@@ -222,7 +222,7 @@ way=next(p for p in plan['paths'] if p['f']==top['id'])['p']
 logs(*['SPELL_CAST_SUCCESS,Player-1-2,"x, y",0x511,0x0,0000000000000000,nil,0x80000000,0x80000000,331,"Healing Wave",0x8,'+adv('Player-1-2',way[i],way[i+1]) for i in range(0,40,2)],'SWING_DAMAGE,Player-1-9,"z",0x512,0x0,Creature-0-1-229-1-10430-0,"The Beast",0x10a48,0x0,'+adv('Player-1-9',beast['x'],beast['y'])+',5,5,-1,1,0,0,0,nil,nil,nil')
 v=until(lambda v:v.get('group')); q=v['pos']; ok(q['f']==top['id'] and q['exact'] and abs(q['x']-way[38])<.002 and abs(q['y']-way[39])<.002 and len(v['trail'][str(top['id'])])>8 and abs(v['group'][0]['x']-beast['x'])<.002 and v['face']==1.5,'places of the log land on the map, the way is remembered, the group too')
 # ---- the strip: the app reads what the addon draws
-ok(get('live')['on']==False and post('settings',{'live':True}).get('ok') and 'live = "dungeon"' in open(f'{ad}/AppData.lua').read(),'the live link is off until it is wanted')
+ok(get('live')['on'] and 'live = "dungeon"' in open(f'{ad}/AppData.lua').read() and 'big = false' in open(f'{ad}/AppData.lua').read(),'the live link is on from the start')
 # ---- gear with a random ending, and a window that survives an error
 L7,ns7=client(open(sv).read()); x=ns7.me.extra[8126]; ok(x and x.agi==20 and x.sta==19 and x.n=="Myrmidon's Breastplate of the Monkey",'random endings: only what the ending adds, and the full name')
 sl=next(z for z in get('character?char='+key_q)['slots'] if z['slot']==5); ok('Monkey' in sl['name']['en'],'the app shows the full name: '+sl['name']['en'])
@@ -232,11 +232,14 @@ ok(len(tabs())>=3 and any('made to fail' in str(k.text) for k in W7.kids.values(
 ns7.lootRows=keep; ns7.refresh(); ok(not any('made to fail' in str(k.text) for k in W7.kids.values() if k.kind=='FontString'),'and all is well once it works again')
 L6,ns6=client(open(sv).read()); L6.execute('for i=1,60 do SIM_RUNTIMERS() end'); ok(L6.globals().GearCompassStrip and not ns6.isLive(),'outside of dungeons there is no strip')
 def frame():
-    st=L6.globals().GearCompassStrip; W6,H6,b=580,28,bytearray(b'\x60'*(580*28)); k=list(st.kids.values()); ok(len(k)==384,'strip has all squares') if len(k)!=384 else None
+    st=L6.globals().GearCompassStrip; W6,H6,b=772,28,bytearray(b'\x60'*(772*28)); k=list(st.kids.values()); ok(len(k)==384,'strip has all squares') if len(k)!=384 else None
     for i,c in enumerate(k):
-        g=int(c.set['SetColorTexture'][1]*255+.5)
-        for y in range(3): o=(i//96*3+y)*W6+i%96*3; b[o:o+3]=bytes([g])*3
+        g=int(c.set['SetColorTexture'][3]*255+.5); X,Y,n=int(c.points[1][2]),int(-c.points[1][3]),int(c.set['SetSize'][1])
+        for y in range(n): o=(Y+y)*W6+X; b[o:o+n]=bytes([g])*n
     open(STRIP+'.t','wb').write(b); os.replace(STRIP+'.t',STRIP)
+dots=lambda L:[(c.points[1][2],-c.points[1][3],c.set['SetSize'][1],tuple(c.set['SetColorTexture'].values())[:2]) for c in L.globals().GearCompassStrip.kids.values()]
+ok(dots(L6)==[(i,0,1,(0,0)) for i in range(384)],'the strip is a line of dark blue dots, one pixel high')
+post('settings',{'big':True}); L8,ns8=client(open(sv).read()); ok(dots(L8)[383][:3]==(95*3,3*3,3),'and larger where that can not be read'); post('settings',{'big':False}); ok('big = false' in open(f'{ad}/AppData.lua').read(),'which can be taken back')
 def play(n=1):
     for _ in range(n): L6.execute('SIM_RUNTIMERS()'); frame(); time.sleep(.09)
 def show(f,n=120):
@@ -278,7 +281,7 @@ save(L6); L8,ns8=client(open(sv).read()); L8.execute('SIM.zone="Blackrock Spire"
 L6.execute('SIM.target="Creature-0-4442-229-500-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")'); play(8); ok(3068 in get('live')['down'],'same copy, same run')
 L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()=='')
 L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); L6.execute('SIM.target="Creature-0-4442-229-777-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")'); play(8); ok(get('live')['down']==[],'another copy of the dungeon starts from nothing')
-L6.execute('SIM_FIRE("ENCOUNTER_END",3068,"The Beast",1,10,1)'); play(8); ok(get('live')['down']==[3068],'a kill in the new run')
+L6.execute('SIM_FIRE("ENCOUNTER_END",3068,"The Beast",1,10,1)'); play(30); ok(get('live')['down']==[3068],'a kill in the new run')
 L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Stratholme has been reset.")'); ok(ns6.me.run is not None,'another dungeon was reset'); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Blackrock Spire has been reset.")'); ok(ns6.me.run is None,'this one was reset: nothing is kept')
 L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); play(6); ok(get('live')['down']==[],'and the app starts anew'); L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
 # ---- between the chunks of the log the arrow goes as far as the player runs

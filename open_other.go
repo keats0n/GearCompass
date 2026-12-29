@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func openWindow(url string) {
+func openWindow(url, _ string) {
 	c := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		c = "open"

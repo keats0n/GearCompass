@@ -15,12 +15,12 @@ func hidden(name string, a ...string) *exec.Cmd {
 }
 
 // openWindow prefers Edge or Chrome in app mode: a plain window without tabs or address bar.
-func openWindow(url string) {
+func openWindow(url, size string) {
 	for _, root := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LocalAppData")} {
 		for _, p := range []string{`Microsoft\Edge\Application\msedge.exe`, `Google\Chrome\Application\chrome.exe`} {
 			exe := filepath.Join(root, p)
 			if _, err := os.Stat(exe); root != "" && err == nil {
-				if exec.Command(exe, "--app="+url, "--window-size=1280,860").Start() == nil {
+				if exec.Command(exe, "--app="+url, "--window-size="+size).Start() == nil {
 					return
 				}
 			}

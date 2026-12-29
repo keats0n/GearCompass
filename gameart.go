@@ -392,8 +392,10 @@ func (d *DB) floorplan(key string) *Floorplan {
 		if x.Enc == nil {
 			x.Enc = []int{}
 		}
+		known := false
 		for _, b := range in.Bosses {
 			if slices.Contains(s.Enc, b.Encounter) && b.Encounter != 0 || b.Name == s.N {
+				known = true
 				if x.Look == 0 {
 					x.Look = b.look()
 				}
@@ -401,6 +403,9 @@ func (d *DB) floorplan(key string) *Floorplan {
 					x.Name = nm(b.Name, b.Names["deDE"])
 				}
 			}
+		}
+		if s.Kind == "optional" && !known {
+			continue // somebody to talk to, a door and the like: not what the list is for
 		}
 		if s.Kind == "boss" {
 			n++

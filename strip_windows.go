@@ -69,7 +69,7 @@ var onWindow = syscall.NewCallback(func(h, _ uintptr) uintptr {
 	return 1
 })
 
-// grab copies the upper left corner of the game's window from the screen, in grey. game is false if there is no such window.
+// grab copies the upper left corner of the game's window from the screen, the blue of it. game is false if there is no such window.
 func (c *corner) grab() (px []byte, game bool) {
 	if v, _, _ := isWindowVisible.Call(c.hwnd); c.hwnd == 0 || v == 0 {
 		found = 0
@@ -110,7 +110,7 @@ func (c *corner) grab() (px []byte, game bool) {
 	b := unsafe.Slice((*byte)(c.bits), c.w*c.h*4)
 	px = make([]byte, c.w*c.h)
 	for i := range px {
-		px[i] = byte((int(b[i*4])*29 + int(b[i*4+1])*150 + int(b[i*4+2])*77) >> 8)
+		px[i] = b[i*4] // the blue in it is enough
 	}
 	return px, true
 }

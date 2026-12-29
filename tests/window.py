@@ -30,6 +30,12 @@ with sync_playwright() as p:
     go('GC.go("settings")'); pg.wait_for_timeout(300); pg.screenshot(path='/tmp/w_set.png',full_page=True)
     pg.evaluate("fetch('/api/settings',{method:'POST',headers:{'X-GearCompass':'1','Content-Type':'application/json'},body:JSON.stringify({auto:false})})"); pg.wait_for_timeout(500); into(); ok(at()[0]=='settings','switched off: nothing opens'); out()
     pg.evaluate("fetch('/api/settings',{method:'POST',headers:{'X-GearCompass':'1','Content-Type':'application/json'},body:JSON.stringify({auto:true})})"); pg.wait_for_timeout(300)
+    # a window of its own: the app stays where it is, and the window goes with the dungeon
+    say=lambda **k: pg.evaluate("b=>fetch('/api/settings',{method:'POST',headers:{'X-GearCompass':'1','Content-Type':'application/json'},body:JSON.stringify(b)})",k); say(popout=True); go('GC.go("home")')
+    c=b.new_context(viewport={'width':1360,'height':860}); p3=c.new_page(); p3.route('**/app.js',app); p3.evaluate('u=>location.replace(u)',U+'live?auto'); p3.wait_for_timeout(1800); ok(p3.evaluate('document.documentElement.classList.contains("solo")') and p3.locator('.tabs').is_hidden(),'the popout shows nothing but the map')
+    into(); ok(at()[0]=='home' and p3.locator('.lmap').count()==1,'popout: the map is there, the app stays on its page'); p3.screenshot(path='/tmp/w_pop.png')
+    r=pg.evaluate("fetch('/api/popout',{method:'POST',headers:{'X-GearCompass':'1','Content-Type':'application/json'},body:'{}'}).then(r=>r.json())"); ok(r.get('error')=='open','no second one')
+    time.sleep(1.1); log(OUT); pg.wait_for_timeout(5000); ok(p3.is_closed(),'and it closes on leaving'); say(popout=False)
     ok(not err,'no errors '+str(err[:3])); b.close()
 if os.path.exists(STRIP+'.off'): os.rename(STRIP+'.off',STRIP)
 print('ALL OK' if not bad else f'{bad} BAD'); sys.exit(bad>0)

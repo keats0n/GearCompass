@@ -56,7 +56,10 @@ type Config struct {
 	Sets       map[string]map[string]string `json:"sets,omitempty"`       // character -> saved gear set -> specialization
 	Mats       map[string][]int             `json:"mats,omitempty"`       // character -> recipes whose materials were put on a list
 	NoLog      bool                         `json:"noLog"`                // do not use the combat log
-	Live       bool                         `json:"live,omitempty"`       // the addon draws its strip and the app reads it
+	NoLive     bool                         `json:"noLive,omitempty"`     // the addon draws no strip and the app reads none
+	Thin       bool                         `json:"thin,omitempty"`       // the thin line can be read on this computer
+	Big        bool                         `json:"big,omitempty"`        // it could not be: the addon draws larger
+	Popout     bool                         `json:"popout,omitempty"`     // the live map comes up in a window of its own
 	LiveAlways bool                         `json:"liveAlways,omitempty"` // also outside of dungeons
 	NoAuto     bool                         `json:"noAuto,omitempty"`     // the live page does not open by itself
 	Theme      string                       `json:"theme"`
@@ -66,7 +69,7 @@ type Config struct {
 // liveMode is what the addon is told: false, "dungeon" or "always".
 func (c *Config) liveMode() string {
 	switch {
-	case !c.Live:
+	case c.NoLive:
 		return "false"
 	case c.LiveAlways:
 		return `"always"`
@@ -590,10 +593,10 @@ func (v *ItemView) short(de bool) string {
 }
 
 // appData is the file the addon reads on the next interface reload.
-func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool, live string) []byte {
+func (d *DB) appData(chars map[string]*Char, ops []Op, noLog bool, live string, big bool) []byte {
 	var b bytes.Buffer
 	b.WriteString("-- Written by the GearCompass app. Do not edit.\nGearCompass_AppData = {\n")
-	fmt.Fprintf(&b, "log = %t,\nlive = %s,\nops = {\n", !noLog, live)
+	fmt.Fprintf(&b, "log = %t,\nlive = %s,\nbig = %t,\nops = {\n", !noLog, live, big)
 	for _, o := range ops {
 		fmt.Fprintf(&b, "{ id = %d, char = %s, item = %d, op = %s, t = %d, l = %s, n = %d, to = %s },\n", o.ID, luaQuote(o.Char), o.Item, luaQuote(o.Op), o.T, luaQuote(o.List), o.N, luaQuote(o.To))
 	}

@@ -18,7 +18,7 @@ type overlay struct {
 	log  string   // quests: "id:3/10,0/1;..." and, after a line break, those handed in since
 }
 
-const cornerW, cornerH = stripCols*stripMax + 4, stripRows*stripMax + 4
+const cornerW, cornerH = 384*2 + 4, 4*6 + 4
 
 // watchStrip reads the corner of the game's window while the player wants it.
 func (a *App) watchStrip() {
@@ -27,7 +27,7 @@ func (a *App) watchStrip() {
 	lastSent, seen := time.Time{}, time.Now()
 	for {
 		a.mu.Lock()
-		on := a.cfg.Live
+		on := !a.cfg.NoLive
 		a.mu.Unlock()
 		if !on {
 			time.Sleep(500 * time.Millisecond)
@@ -56,6 +56,7 @@ func (a *App) watchStrip() {
 		}
 		f, ok := s.reader.read(px, cornerW, cornerH)
 		if !ok {
+			a.drawBig()
 			if time.Since(seen) > 5*time.Second { // outside of dungeons there is nothing to read
 				time.Sleep(400 * time.Millisecond)
 			} else {
@@ -67,6 +68,10 @@ func (a *App) watchStrip() {
 		now := time.Now()
 		seen = now
 		a.mu.Lock()
+		if s.reader.cols == 384 && !a.cfg.Thin {
+			a.cfg.Thin = true
+			a.save()
+		}
 		quiet := now.Sub(a.live.strip) > 3*time.Second
 		a.live.strip = now
 		switch ch {
@@ -114,6 +119,22 @@ func (a *App) watchStrip() {
 		a.mu.Unlock()
 		time.Sleep(35 * time.Millisecond)
 	}
+}
+
+// drawBig: if the thin line has never been readable on this computer although the player is in a dungeon with this version
+// of the addon, the addon is told to draw larger. That is so when the game scales its picture to the screen.
+func (a *App) drawBig() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	l := &a.live
+	if a.cfg.Thin || a.cfg.Big || l.name == "" || l.strip.After(l.since) || time.Since(l.since) < 45*time.Second || time.Since(l.log) > 90*time.Second ||
+		a.sv == nil || !slices.Contains(a.sv.addon, version) {
+		return
+	}
+	a.cfg.Big = true
+	a.save()
+	a.writeAppData()
+	a.notify("live")
 }
 
 func (a *App) sawGame(yes bool) {

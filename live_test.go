@@ -12,7 +12,7 @@ import (
 )
 
 // drawStrip paints a frame as Live.lua does, with squares of any size, somewhere near the corner of a picture.
-func drawStrip(seq, ch byte, data []byte, size, x0, y0 int, dark, light byte, noise int) []byte {
+func drawStrip(seq, ch byte, data []byte, cols, size, x0, y0 int, dark, light byte, noise int) []byte {
 	b := append([]byte{0xA6, 0x35, stripVersion, seq, ch}, append(append([]byte{}, data...), make([]byte, 41-len(data))...)...)
 	c := crc16(b[2:46])
 	b = append(b, byte(c>>8), byte(c))
@@ -31,7 +31,7 @@ func drawStrip(seq, ch byte, data []byte, size, x0, y0 int, dark, light byte, no
 				if noise > 0 {
 					n = rand.Intn(2*noise+1) - noise
 				}
-				px[(y0+i/stripCols*size+y)*cornerW+x0+i%stripCols*size+x] = byte(max(0, min(255, int(v)+n)))
+				px[(y0+i/cols*size+y)*cornerW+x0+i%cols*size+x] = byte(max(0, min(255, int(v)+n)))
 			}
 		}
 	}
@@ -39,13 +39,17 @@ func drawStrip(seq, ch byte, data []byte, size, x0, y0 int, dark, light byte, no
 }
 
 func TestStrip(t *testing.T) {
-	for size := 1; size <= stripMax; size++ {
-		for _, at := range [][2]int{{0, 0}, {1, 2}, {3, 3}} {
-			var s stripReader
-			for seq := range byte(5) {
-				f, ok := s.read(drawStrip(seq, 2, []byte("hello"), size, at[0], at[1], 13, 87, 9), cornerW, cornerH)
-				if !ok || f.seq != seq || f.ch != 2 || string(f.data[:5]) != "hello" {
-					t.Fatal(size, at, seq, ok, f)
+	for _, k := range stripShapes {
+		for size := 1; size <= k.max; size++ {
+			for _, at := range [][2]int{{0, 0}, {1, 2}, {3, 3}} {
+				for _, tone := range [][3]byte{{0, 51, 0}, {0, 30, 4}, {13, 87, 9}} { // as it is, dimmed by the screen, larger
+					var s stripReader
+					for seq := range byte(5) {
+						f, ok := s.read(drawStrip(seq, 2, []byte("hello"), k.cols, size, at[0], at[1], tone[0], tone[1], int(tone[2])), cornerW, cornerH)
+						if !ok || f.seq != seq || f.ch != 2 || string(f.data[:5]) != "hello" || s.cols != k.cols {
+							t.Fatal(k, size, at, seq, ok, f)
+						}
+					}
 				}
 			}
 		}
@@ -53,7 +57,7 @@ func TestStrip(t *testing.T) {
 	var s stripReader
 	bad := 0
 	for range 400 { // a picture without a strip, or with something over it
-		px := drawStrip(1, 0, nil, 3, 0, 0, 13, 87, 0)
+		px := drawStrip(1, 0, nil, 96, 3, 0, 0, 13, 87, 0)
 		for x := range 40 {
 			for y := 3; y < 6; y++ {
 				px[y*cornerW+100+x] = byte(rand.Intn(255))
@@ -427,6 +431,105 @@ func TestPlacesLearned(t *testing.T) {
 	if math.Abs(stop().X-x0) > .001 || math.Abs(stop().Y-y0) > .001 {
 		t.Error("the odd one still counts", stop().X, stop().Y)
 	}
+}
+
+// The live map gets a window of its own if that is wanted, once per dungeon and not if one is there already.
+func TestPopout(t *testing.T) {
+	opened := make(chan string, 9)
+	defer func(f func(string, string)) { showWindow = f }(showWindow)
+	showWindow = func(u, _ string) { opened <- u }
+	n := func() int {
+		time.Sleep(20 * time.Millisecond)
+		k := len(opened)
+		for range k {
+			<-opened
+		}
+		return k
+	}
+	a := &App{port: "1", clients: map[chan string]bool{}, pops: map[chan string]bool{}}
+	go_ := func(here string) { a.here = here; a.notify("here") }
+	go_("X")
+	if n() != 0 {
+		t.Error("nobody asked for it")
+	}
+	go_("")
+	a.cfg.Popout = true
+	go_("X")
+	go_("X")
+	go_("Y")
+	if n() != 1 {
+		t.Error("once per dungeon")
+	}
+	go_("")
+	a.pops[make(chan string)] = true
+	go_("X")
+	if n() != 0 {
+		t.Error("it is open already")
+	}
+	go_("")
+	clear(a.pops)
+	a.cfg.NoAuto = true
+	go_("X")
+	if n() != 0 {
+		t.Error("nothing opens by itself")
+	}
+}
+
+// Where the thin line can not be read the addon draws larger, but only if it could never be read.
+func TestDrawBig(t *testing.T) {
+	now := time.Now()
+	base := func() *App {
+		return &App{dir: t.TempDir(), clients: map[chan string]bool{}, db: &DB{}, sv: &saved{addon: []string{version}}, live: Live{name: "X", since: now.Add(-time.Minute), log: now}}
+	}
+	a := base()
+	if a.drawBig(); !a.cfg.Big {
+		t.Error("should draw larger")
+	}
+	for what, f := range map[string]func(*App){
+		"it was read once":   func(a *App) { a.cfg.Thin = true },
+		"it is there":        func(a *App) { a.live.strip = now },
+		"just came in":       func(a *App) { a.live.since = now.Add(-10 * time.Second) },
+		"outside":            func(a *App) { a.live.name = "" },
+		"an older addon":     func(a *App) { a.sv.addon = []string{"0.9.0"} },
+		"nothing in the log": func(a *App) { a.live.log = now.Add(-5 * time.Minute) },
+	} {
+		a := base()
+		f(a)
+		if a.drawBig(); a.cfg.Big {
+			t.Error("no reason to draw larger:", what)
+		}
+	}
+	c := Config{}
+	if c.liveMode() != `"dungeon"` {
+		t.Error("live is on from the start")
+	}
+}
+
+// The list of bosses holds bosses and rare ones, nobody to talk to.
+func TestStops(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]int{}
+	for _, in := range d.l.Instances {
+		p := d.floorplan(in.Name)
+		if p == nil {
+			continue
+		}
+		for _, s := range p.Stops {
+			kinds[s.Kind]++
+			if slices.Contains([]string{"Commander Folkar", "Old Ironbark", "Bijou", "Zalfan Moonshadow", "Tunk"}, s.Name.En) {
+				t.Error(in.Name, s.Name.En, "is no boss")
+			}
+		}
+		for i, s := range p.Stops {
+			if s.Kind == "boss" && s.N != 1+len(slices.DeleteFunc(slices.Clone(p.Stops[:i]), func(s PlanStop) bool { return s.Kind != "boss" })) {
+				t.Error(in.Name, "numbers", s.Name.En, s.N)
+			}
+		}
+	}
+	t.Log(kinds)
 }
 
 // Every place on every map can be found again from the coordinates of the world, and every boss of the loot list has one.

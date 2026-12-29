@@ -1,9 +1,10 @@
 local _, ns = ...
 local try, secret, plain, dungeon = ns.try, ns.secret, ns.plain, ns.inDungeon
--- The live link to the app: 96 x 4 dark squares in the upper left corner of the screen, a bit each. The app looks at
--- that corner; nothing can come back this way. Keep it in step with strip.go, where the layout is described.
-local COLS, ROWS, SIZE, BYTES = 96, 4, 3, 48
-local DARK, LIGHT = 0.05, 0.34 -- far enough apart to be read, close enough not to flicker
+-- The live link to the app: a line along the upper edge of the screen, one pixel high and 384 long, black or nearly black,
+-- a bit each. The app looks at that corner; nothing can come back this way. Where the game scales its picture to the
+-- screen the dots would run into each other; then the app has it drawn larger, as 96 x 4 squares. Keep it in step with strip.go, where the layout is described.
+local COLS, ROWS, SIZE, BYTES = 384, 1, 1, 48
+local BLUE = 0.2 -- the eye sees next to nothing of a dark blue, the app reads it well
 local floor = math.floor
 local strip, cells, shown = nil, {}, {}
 local seq, turn = 0, 0
@@ -30,8 +31,7 @@ local function paint(b)
     if shown[i] ~= v then
       shown[i] = v
       for k = 0, 7 do
-        local c = floor(v / 2 ^ (7 - k)) % 2 == 1 and LIGHT or DARK
-        cells[(i - 1) * 8 + k + 1]:SetColorTexture(c, c, c, 1)
+        cells[(i - 1) * 8 + k + 1]:SetColorTexture(0, 0, floor(v / 2 ^ (7 - k)) % 2 == 1 and BLUE or 0, 1)
       end
     end
   end
@@ -204,7 +204,7 @@ local function build()
     t:SetSize(SIZE, SIZE)
     t:SetPoint("TOPLEFT", (i - 1) % COLS * SIZE, -floor((i - 1) / COLS) * SIZE)
     if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) t:SetTexelSnappingBias(0) end
-    t:SetColorTexture(DARK, DARK, DARK, 1)
+    t:SetColorTexture(0, 0, 0, 1)
     cells[i] = t
   end
 end
@@ -222,6 +222,7 @@ function ns.setupLive()
   end
   if not ns.app.live then return end
   always = ns.app.live ~= "dungeon"
+  if ns.app.big then COLS, ROWS, SIZE = 96, 4, 3 end
   build()
   strip:Hide()
   rescale()

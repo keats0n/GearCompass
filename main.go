@@ -41,6 +41,8 @@ type App struct {
 	good     map[string][]byte // last readable content of each saved file
 	stamp    string
 	clients  map[chan string]bool
+	pops     map[chan string]bool // of these the windows with nothing but the live map
+	hereWas  string
 	lastSeen time.Time
 	written  string
 	loading  bool
@@ -130,7 +132,7 @@ func (a *App) writeAppData() {
 			a.lastData = data
 		}
 	}
-	b := a.db.appData(a.sv.chars, a.cfg.Ops, a.cfg.NoLog, a.cfg.liveMode())
+	b := a.db.appData(a.sv.chars, a.cfg.Ops, a.cfg.NoLog, a.cfg.liveMode(), a.cfg.Big)
 	if string(b) == a.written {
 		return
 	}
@@ -139,7 +141,26 @@ func (a *App) writeAppData() {
 	}
 }
 
+var showWindow = openWindow // tests put something else here
+
+const mainPlace, livePlace = "1280,860", "1360,860"
+
+func (a *App) liveURL(q string) string { return "http://127.0.0.1:" + a.port + "/live" + q }
+
+// popOut opens the live map in a window of its own when a dungeon begins, if the player wants that. The browser keeps
+// where a window was by its address, so /live comes back to the second screen. It closes itself on leaving.
+func (a *App) popOut() {
+	came := a.here != "" && a.hereWas == ""
+	a.hereWas = a.here
+	if came && a.cfg.Popout && !a.cfg.NoAuto && len(a.pops) == 0 {
+		go showWindow(a.liveURL("?auto"), livePlace)
+	}
+}
+
 func (a *App) notify(msg string) {
+	if msg == "here" {
+		a.popOut()
+	}
 	for c := range a.clients {
 		select {
 		case c <- msg:
@@ -378,7 +399,7 @@ func (a *App) state(key, lo string) map[string]any {
 	}
 	return map[string]any{"los": los, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
-		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "live": a.cfg.Live, "liveAlways": a.cfg.LiveAlways, "auto": !a.cfg.NoAuto, "strip": time.Since(a.live.strip) < 5*time.Second, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
+		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "live": !a.cfg.NoLive, "popout": a.cfg.Popout, "big": a.cfg.Big, "liveAlways": a.cfg.LiveAlways, "auto": !a.cfg.NoAuto, "strip": time.Since(a.live.strip) < 5*time.Second, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
 }
 
@@ -415,6 +436,7 @@ func (a *App) routes(port string) http.Handler {
 	m := http.NewServeMux()
 	sub, _ := fs.Sub(web, "web")
 	m.Handle("/", http.FileServer(http.FS(sub)))
+	m.HandleFunc("GET /live", func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, sub, "index.html") })
 	get := func(p string, f func(r *http.Request) any) {
 		m.HandleFunc("GET "+p, func(w http.ResponseWriter, r *http.Request) {
 			a.mu.Lock()
@@ -552,7 +574,7 @@ func (a *App) routes(port string) http.Handler {
 	})
 	get("/api/live", func(r *http.Request) any {
 		v := a.live.view(time.Now())
-		v["on"], v["game"], v["always"] = a.cfg.Live, a.game, a.cfg.LiveAlways
+		v["on"], v["game"], v["always"] = !a.cfg.NoLive, a.game, a.cfg.LiveAlways
 		if a.live.name != "" {
 			if r := a.hist.current("", a.live.mapID, time.Now().Unix()); r != nil {
 				v["run"] = a.db.runView(r)
@@ -716,6 +738,8 @@ func (a *App) routes(port string) http.Handler {
 		Live       *bool      `json:"live"`
 		LiveAlways *bool      `json:"liveAlways"`
 		Auto       *bool      `json:"auto"`
+		Popout     *bool      `json:"popout"`
+		Big        *bool      `json:"big"`
 		Repo       *string    `json:"repo"`
 		Run        string     `json:"run"`
 		Theme      string     `json:"theme"`
@@ -894,7 +918,7 @@ func (a *App) routes(port string) http.Handler {
 			a.writeAppData()
 		}
 		if b.Live != nil {
-			a.cfg.Live = *b.Live
+			a.cfg.NoLive = !*b.Live
 			a.writeAppData()
 		}
 		if b.LiveAlways != nil {
@@ -903,6 +927,13 @@ func (a *App) routes(port string) http.Handler {
 		}
 		if b.Auto != nil {
 			a.cfg.NoAuto = !*b.Auto
+		}
+		if b.Popout != nil {
+			a.cfg.Popout = *b.Popout
+		}
+		if b.Big != nil {
+			a.cfg.Big, a.cfg.Thin = *b.Big, false
+			a.writeAppData()
 		}
 		if b.Repo != nil {
 			if a.cfg.Repo = cleanRepo(*b.Repo); a.cfg.Repo == "" && *b.Repo != "" {
@@ -919,6 +950,13 @@ func (a *App) routes(port string) http.Handler {
 			a.reload()
 		}
 		a.save()
+		return nil
+	})
+	post("/api/popout", func(b body) error {
+		if len(a.pops) > 0 {
+			return fmt.Errorf("open")
+		}
+		go showWindow(a.liveURL(""), livePlace)
 		return nil
 	})
 	post("/api/forget", func(b body) error { // takes a run out of the history
@@ -954,10 +992,14 @@ func (a *App) routes(port string) http.Handler {
 		c := make(chan string, 8)
 		a.mu.Lock()
 		a.clients[c] = true
+		if r.URL.Query().Has("solo") {
+			a.pops[c] = true
+		}
 		a.mu.Unlock()
 		defer func() {
 			a.mu.Lock()
 			delete(a.clients, c)
+			delete(a.pops, c)
 			a.lastSeen = time.Now()
 			a.mu.Unlock()
 		}()
@@ -1042,7 +1084,7 @@ func main() {
 				continue
 			}
 			if !*noOpen {
-				openWindow(url)
+				openWindow(url, mainPlace)
 			}
 			return
 		}
@@ -1063,7 +1105,7 @@ func main() {
 		os.WriteFile(filepath.Join(*dir, "error.txt"), []byte(err.Error()), 0o644)
 		os.Exit(1)
 	}
-	a := &App{dir: *dir, db: db, cfg: loadConfig(filepath.Join(*dir, "config.json")), clients: map[chan string]bool{}, lastSeen: time.Now()}
+	a := &App{dir: *dir, db: db, cfg: loadConfig(filepath.Join(*dir, "config.json")), clients: map[chan string]bool{}, pops: map[chan string]bool{}, lastSeen: time.Now()}
 	a.hist, a.places = loadHistory(*dir), loadPlaces(*dir)
 	a.names = loadNames(*dir)
 	db.addNames(a.names.got)
@@ -1091,7 +1133,7 @@ func main() {
 		go func() { time.Sleep(3 * time.Second); os.Remove(exe + ".old") }()
 	}
 	if !*noOpen && !*takeover { // after an update the open window reconnects by itself
-		go func() { time.Sleep(150 * time.Millisecond); openWindow(url) }()
+		go func() { time.Sleep(150 * time.Millisecond); openWindow(url, mainPlace) }()
 	}
 	http.Serve(ln, a.routes(*port))
 }

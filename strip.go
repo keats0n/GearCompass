@@ -7,39 +7,44 @@ import (
 )
 
 // The addon can not talk to other programs: what it saves reaches the disk only on a reload. So it draws what
-// changes while you play as a small strip of dark and less dark squares in the upper left corner of the game, and the
+// changes while you play as a line of black and nearly black dots along the upper edge of the game, and the
 // app looks at that corner of the screen, as a stream or a recording would. Nothing of the game is touched, and
 // nothing goes back. Keep this in step with Live.lua.
 //
-//	96 x 4 squares, a bit each, 48 bytes: 0xA6 0x35, version, counter, channel, 41 bytes of content, CRC-16
+//	384 dots in a line, one pixel high, black or dark blue, which hardly anybody sees; or, where a pixel of the game is
+//	not a pixel of the screen, 96 x 4 squares. A bit each, 48 bytes: 0xA6 0x35, version, counter, channel, 41 bytes of content, CRC-16
 //	channel 0: where you are and what you fight; the others carry texts, a page at a time
 const (
-	stripCols, stripRows = 96, 4
-	stripBytes           = stripCols * stripRows / 8
-	stripVersion         = 1
-	stripMax             = 6 // squares of 1 to 6 pixels
+	stripBytes   = 48
+	stripVersion = 1
 )
+
+type stripShape struct{ cols, rows, max int } // max: how many pixels a dot can have
+
+var stripShapes = []stripShape{{384, 1, 2}, {96, 4, 6}}
 
 type frame struct {
 	seq, ch byte
 	data    []byte
 }
 
-// readStrip finds a strip in a grey picture that starts at the corner of the window. size and off remember where it was.
-type stripReader struct{ size, x, y int }
+// stripReader finds the strip in a picture that starts at the corner of the window, and remembers how it was.
+type stripReader struct{ cols, size, x, y int }
 
 func (s *stripReader) read(px []byte, w, h int) (frame, bool) {
 	if s.size > 0 {
-		if f, ok := stripAt(px, w, h, s.size, s.x, s.y); ok {
+		if f, ok := stripAt(px, w, h, s.cols, s.size, s.x, s.y); ok {
 			return f, true
 		}
 	}
-	for size := 1; size <= stripMax; size++ {
-		for y := range 4 {
-			for x := range 4 {
-				if f, ok := stripAt(px, w, h, size, x, y); ok {
-					s.size, s.x, s.y = size, x, y
-					return f, true
+	for _, k := range stripShapes {
+		for size := 1; size <= k.max; size++ {
+			for y := range 4 {
+				for x := range 4 {
+					if f, ok := stripAt(px, w, h, k.cols, size, x, y); ok {
+						s.cols, s.size, s.x, s.y = k.cols, size, x, y
+						return f, true
+					}
 				}
 			}
 		}
@@ -47,12 +52,12 @@ func (s *stripReader) read(px []byte, w, h int) (frame, bool) {
 	return frame{}, false
 }
 
-func stripAt(px []byte, w, h, size, x0, y0 int) (f frame, ok bool) {
-	if x0+stripCols*size > w || y0+stripRows*size > h {
+func stripAt(px []byte, w, h, cols, size, x0, y0 int) (f frame, ok bool) {
+	if x0+cols*size > w || y0+stripBytes*8/cols*size > h {
 		return
 	}
 	at := func(i int) int {
-		return int(px[(y0+i/stripCols*size+size/2)*w+x0+i%stripCols*size+size/2])
+		return int(px[(y0+i/cols*size+size/2)*w+x0+i%cols*size+size/2])
 	}
 	// the first two bytes are known: they tell how dark dark is
 	const magic = 0xA635
