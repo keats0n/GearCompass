@@ -14,16 +14,20 @@ import (
 // latest runs, here they stay for good, in history.json next to the settings.
 
 type Run struct {
-	Char  string      `json:"char"`
-	Start int64       `json:"start"`
-	End   int64       `json:"end"`
-	Map   int         `json:"map"`
-	Name  string      `json:"name"`  // as the game calls it, for places we do not know
-	Kills [][2]int64  `json:"kills"` // encounter, time
-	Group [][2]string `json:"group"` // name, class
-	Drops []*RunDrop  `json:"drops"`
-	Gone  bool        `json:"gone,omitempty"` // removed by the player
+	Char  string     `json:"char"`
+	Start int64      `json:"start"`
+	End   int64      `json:"end"`
+	Map   int        `json:"map"`
+	Name  string     `json:"name"`  // as the game calls it, for places we do not know
+	Kills [][2]int64 `json:"kills"` // encounter, time
+	Group []Mate     `json:"group"`
+	Drops []*RunDrop `json:"drops"`
+	Gone  bool       `json:"gone,omitempty"` // removed by the player
 }
+
+// Mate is somebody of the group: name, class, role (T, H, D), points in the three trees ("0/34/17"), and for the player,
+// who goes by the first name, the surname. Runs from before 1.5.2 have only the first two.
+type Mate [5]string
 type RunDrop struct {
 	ID    int    `json:"id"`
 	Enc   int    `json:"enc,omitempty"` // only if the game said so
@@ -31,8 +35,9 @@ type RunDrop struct {
 	Who   string `json:"who,omitempty"`
 	Class string `json:"class,omitempty"`
 	N     int    `json:"n,omitempty"`
-	Roll  string `json:"roll,omitempty"` // n87: need, 87; o off-spec, t looks, g greed; p: all passed
-	Name  string `json:"name,omitempty"` // with a random ending
+	Roll  string `json:"roll,omitempty"`  // n87: need, 87; o off-spec, t looks, g greed; p: all passed
+	Name  string `json:"name,omitempty"`  // with a random ending
+	Rolls string `json:"rolls,omitempty"` // what everybody chose: "Ana Smith:n87,Bo Reed:p"
 }
 
 type History struct {
@@ -87,10 +92,15 @@ func (h *History) merge(n *Run) (changed bool) {
 		}
 	}
 	for _, m := range n.Group {
-		if i := slices.IndexFunc(r.Group, func(o [2]string) bool { return o[0] == m[0] }); i < 0 {
+		i := slices.IndexFunc(r.Group, func(o Mate) bool { return o[0] == m[0] })
+		if i < 0 {
 			r.Group, changed = append(r.Group, m), true
-		} else if r.Group[i][1] == "" && m[1] != "" {
-			r.Group[i][1], changed = m[1], true
+			continue
+		}
+		for k := 1; k < len(m); k++ { // role and talents may change on the way, the last word counts
+			if o := &r.Group[i][k]; m[k] != "" && *o != m[k] && (k != 1 || *o == "") {
+				*o, changed = m[k], true
+			}
 		}
 	}
 	// the same item at the same second: the first of them is the first there
@@ -127,6 +137,9 @@ func (h *History) merge(n *Run) (changed bool) {
 		if x.Name != "" {
 			o.Name = x.Name
 		}
+		if len(x.Rolls) > len(o.Rolls) {
+			o.Rolls = x.Rolls
+		}
 		o.N = max(o.N, x.N)
 		changed = changed || was != *o
 	}
@@ -143,22 +156,55 @@ func parseKills(l []string) (out [][2]int64) {
 	}
 	return
 }
-func parseGroup(s string) (out [][2]string) {
+func parseGroup(s string) (out []Mate) {
 	for _, m := range strings.Split(s, ",") {
-		if n, c, _ := strings.Cut(m, ":"); n != "" {
-			out = append(out, [2]string{n, c})
+		x := Mate{}
+		if copy(x[:], strings.Split(m, ":")); x[0] != "" {
+			out = append(out, x)
 		}
 	}
 	return
 }
 
-// a drop as the addon writes it: item|encounter|time|who|class|how many|roll|name
-func parseDrop(s string) *RunDrop {
-	p := strings.SplitN(s, "|", 8)
-	if len(p) != 8 || atoi(p[0]) <= 0 {
+// a drop as the addon writes it: item|encounter|time|who|class|how many|roll|name|rolls
+func parseDrop(s string, group []Mate) *RunDrop {
+	p := strings.Split(s, "|")
+	if len(p) < 8 || atoi(p[0]) <= 0 {
 		return nil
 	}
-	return &RunDrop{ID: atoi(p[0]), Enc: atoi(p[1]), T: int64(atoi(p[2])), Who: p[3], Class: p[4], N: max(1, atoi(p[5])), Roll: p[6], Name: p[7]}
+	x := &RunDrop{ID: atoi(p[0]), Enc: atoi(p[1]), T: int64(atoi(p[2])), Who: p[3], Class: p[4], N: max(1, atoi(p[5])), Roll: p[6], Name: p[7]}
+	if len(p) > 8 {
+		x.Rolls = parseRolls(p[8], group)
+	}
+	return x
+}
+
+// wonWith is the roll of whoever got the item, looked up among all the rolls.
+func (x *RunDrop) wonWith() string {
+	if x.Who == "" {
+		return ""
+	}
+	for _, r := range strings.Split(x.Rolls, ",") {
+		if v, ok := strings.CutPrefix(r, x.Who+":"); ok && v != "p" {
+			return v
+		}
+	}
+	return ""
+}
+
+// parseRolls: "1n87,3p" says what the first and the third of the group chose.
+func parseRolls(s string, group []Mate) string {
+	var out []string
+	for _, x := range strings.Split(s, ",") {
+		k := strings.IndexAny(x, "nogtp")
+		if k < 1 {
+			continue
+		}
+		if i := atoi(x[:k]); i > 0 && i <= len(group) {
+			out = append(out, group[i-1][0]+":"+x[k:])
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // list reads a Lua table that counts from 1.
@@ -182,7 +228,7 @@ func runsOf(char string, t table) (out []*Run) {
 		}
 		r.Kills = parseKills(k)
 		for _, s := range list(tab(x["d"])) {
-			if d := parseDrop(str(s)); d != nil {
+			if d := parseDrop(str(s), r.Group); d != nil {
 				r.Drops = append(r.Drops, d)
 			}
 		}
@@ -203,11 +249,48 @@ func parseRun(t string) *Run {
 	}
 	r := &Run{Char: l[0], Start: int64(atoi(h[0])), End: int64(atoi(h[1])), Map: atoi(h[2]), Name: h[3], Kills: parseKills(strings.Split(l[2], ",")), Group: parseGroup(l[3])}
 	for _, s := range l[5:] {
-		if d := parseDrop(s); d != nil {
+		if d := parseDrop(s, r.Group); d != nil {
 			r.Drops = append(r.Drops, d)
 		}
 	}
 	return r
+}
+
+// addRolls reads the other text of the strip: who, start, the names of the group, then "item|time|rolls" for each drop.
+func (h *History) addRolls(t string) (changed bool) {
+	l := strings.Split(t, "\n")
+	if len(l) < 4 {
+		return false
+	}
+	r := h.find(l[0], int64(atoi(l[1])))
+	if r == nil {
+		return false
+	}
+	g := parseGroup(l[2])
+	nth := map[string]int{}
+	for _, s := range l[3:] {
+		p := strings.SplitN(s, "|", 3)
+		if len(p) != 3 {
+			continue
+		}
+		key := p[0] + "|" + p[1]
+		k := nth[key]
+		nth[key]++
+		for _, x := range r.Drops {
+			if x.ID != atoi(p[0]) || x.T != int64(atoi(p[1])) {
+				continue
+			}
+			if k > 0 {
+				k--
+				continue
+			}
+			if v := parseRolls(p[2], g); len(v) > len(x.Rolls) {
+				x.Rolls, changed = v, true
+			}
+			break
+		}
+	}
+	return
 }
 
 // ------------------------------------------------------------------ what the window shows
@@ -224,6 +307,8 @@ type RunView struct {
 	Of    int        `json:"of"`              // bosses on the route
 	Extra int        `json:"extra,omitempty"` // optional and rare ones killed on top
 	Down  int        `json:"down"`
+	Art   bool       `json:"art,omitempty"`  // there is a loading screen
+	Full  bool       `json:"full,omitempty"` // every roll is known, not just those that won
 	Group []MateView `json:"group"`
 	Boss  []RunBoss  `json:"bosses"`
 	Rest  []DropView `json:"rest"` // from other creatures and chests
@@ -234,8 +319,26 @@ type RunInst struct {
 	N    int    `json:"n"`
 }
 type MateView struct {
-	Name  string `json:"name"`
-	Class int    `json:"class"`
+	Name  string   `json:"name"`
+	Class int      `json:"class"`
+	Role  string   `json:"role,omitempty"` // T, H, D, or "" if nobody knows
+	Tree  int      `json:"tree,omitempty"` // 1 to 3, where most of the talent points are
+	Pts   string   `json:"pts,omitempty"`  // 0/34/17
+	Page  string   `json:"page,omitempty"` // name and surname, for the armory
+	Me    bool     `json:"me,omitempty"`
+	Got   []GotOne `json:"got,omitempty"`
+	Need  int      `json:"need"` // how often they rolled need, greed, or passed
+	Greed int      `json:"greed"`
+	Pass  int      `json:"pass"`
+	Avg   int      `json:"avg,omitempty"` // of all rolls
+	Top   int      `json:"top,omitempty"`
+}
+type GotOne struct {
+	ID   int    `json:"id"`
+	Q    int    `json:"q"`
+	Slot int    `json:"slot"`
+	Name Name   `json:"name"`
+	Roll string `json:"roll,omitempty"`
 }
 type RunBoss struct {
 	Enc   int        `json:"enc"`
@@ -306,7 +409,7 @@ func (r *Run) drops() (out []*RunDrop) {
 		}
 		o := out[twin]
 		o.T, o.Enc, o.N = min(o.T, c.T), max(o.Enc, c.Enc), max(o.N, c.N)
-		o.Class, o.Roll, o.Name = cmp.Or(o.Class, c.Class), cmp.Or(o.Roll, c.Roll), cmp.Or(o.Name, c.Name)
+		o.Class, o.Roll, o.Name, o.Rolls = cmp.Or(o.Class, c.Class), cmp.Or(o.Roll, c.Roll), cmp.Or(o.Name, c.Name), cmp.Or(o.Rolls, c.Rolls)
 	}
 	return
 }
@@ -396,7 +499,7 @@ func (d *DB) quality(id int) int {
 
 func (d *DB) dropView(r *Run, x *RunDrop) DropView {
 	me, _, _ := strings.Cut(r.Char, "-")
-	v := DropView{ID: x.ID, Name: d.itemName(x.ID), Q: d.quality(x.ID), T: x.T, N: x.N, Who: x.Who, Class: classIDs[x.Class], Me: x.Who != "" && x.Who == me, Roll: x.Roll}
+	v := DropView{ID: x.ID, Name: d.itemName(x.ID), Q: d.quality(x.ID), T: x.T, N: x.N, Who: x.Who, Class: classIDs[x.Class], Me: x.Who != "" && x.Who == me, Roll: cmp.Or(x.Roll, x.wonWith())}
 	if i := d.g.Items[itoa64(int64(x.ID))]; i != nil {
 		v.Slot = i.S
 	}
@@ -406,14 +509,15 @@ func (d *DB) dropView(r *Run, x *RunDrop) DropView {
 	return v
 }
 
-func (d *DB) runView(r *Run) RunView {
-	v := RunView{ID: r.id(), Char: r.Char, Map: r.Map, Name: nm(r.Name, r.Name), Start: r.Start, End: r.End, Group: []MateView{}, Boss: []RunBoss{}, Rest: []DropView{}}
+func (d *DB) runView(r *Run) (v RunView) {
+	v = RunView{ID: r.id(), Char: r.Char, Map: r.Map, Name: nm(r.Name, r.Name), Start: r.Start, End: r.End, Group: []MateView{}, Boss: []RunBoss{}, Rest: []DropView{}}
 	for _, m := range r.Group {
 		m[0] = r.person(m[0])
 		if !slices.ContainsFunc(v.Group, func(x MateView) bool { return x.Name == m[0] }) {
-			v.Group = append(v.Group, MateView{m[0], classIDs[m[1]]})
+			v.Group = append(v.Group, m.view(r))
 		}
 	}
+	defer func() { v.sumUp(d, r) }()
 	in := d.runInst(r)
 	if in == nil {
 		for _, k := range r.Kills {
@@ -426,6 +530,9 @@ func (d *DB) runView(r *Run) RunView {
 		return v
 	}
 	v.Key, v.Name, v.Raid = in.Name, nm(in.Name, in.Names["deDE"]), in.Kind == "raid"
+	if g := guide().Inst[in.Name]; g != nil {
+		v.Art = g.Load != 0
+	}
 	at := map[int]int{}
 	boss := func(bi int, t int64) int {
 		if k, ok := at[bi]; ok {
@@ -468,6 +575,100 @@ func (d *DB) runView(r *Run) RunView {
 	}
 	slices.SortStableFunc(v.Rest, better)
 	return v
+}
+
+// roles of the talent trees: what somebody plays if nobody has assigned a role
+var treeRole = map[int]string{1: "DDT", 2: "HTD", 3: "DDD", 4: "DDD", 5: "HHD", 7: "DDH", 8: "DDD", 9: "DDD", 11: "DDH"}
+
+func (m Mate) view(r *Run) MateView {
+	me, _, _ := strings.Cut(r.Char, "-")
+	v := MateView{Name: m[0], Class: classIDs[m[1]], Role: m[2], Pts: m[3], Me: m[0] == me, Page: m[0]}
+	if v.Me {
+		v.Page = strings.TrimSpace(m[0] + " " + m[4])
+	}
+	if !strings.Contains(v.Page, " ") {
+		v.Page = "" // the armory wants the surname as well
+	}
+	most := 0
+	for i, p := range strings.Split(m[3], "/") {
+		if n := atoi(p); n > most && i < 3 {
+			most, v.Tree = n, i+1
+		}
+	}
+	roles := treeRole[v.Class]
+	if v.Role == "" && v.Tree > 0 && roles != "" {
+		v.Role = roles[v.Tree-1 : v.Tree]
+	}
+	if v.Role == "" && roles == "DDD" { // hunters, rogues, mages and warlocks cannot be anything else
+		v.Role = "D"
+	}
+	return v
+}
+
+// sumUp counts for everybody what they got and how they rolled, and sorts the group: tanks, healers, damage dealers.
+func (v *RunView) sumUp(d *DB, r *Run) {
+	at := map[string]*MateView{}
+	add := func(name, class string) *MateView {
+		if at[name] == nil {
+			i := slices.IndexFunc(v.Group, func(m MateView) bool { return m.Name == name })
+			if i < 0 { // was there, but had left before the group was written down
+				v.Group = append(v.Group, Mate{name, class}.view(r))
+				i = len(v.Group) - 1
+				clear(at) // the list may have moved
+			}
+			at[name] = &v.Group[i]
+		}
+		return at[name]
+	}
+	sum := map[string][2]int{}
+	all, rolled := 0, 0
+	for _, x := range r.drops() {
+		if x.Rolls != "" {
+			all++
+		} else if x.Roll != "" {
+			rolled++
+		}
+		l := strings.Split(x.Rolls, ",")
+		if x.Rolls == "" && x.Who != "" && x.Roll != "" && x.Roll != "p" {
+			l = []string{x.Who + ":" + x.Roll}
+		}
+		for _, o := range l {
+			name, w, ok := strings.Cut(o, ":")
+			if !ok || w == "" {
+				continue
+			}
+			name = r.person(name)
+			m := add(name, "")
+			switch w[0] {
+			case 'n', 'o':
+				m.Need++
+			case 'g', 't':
+				m.Greed++
+			case 'p':
+				m.Pass++
+			}
+			if n := atoi(w[1:]); n > 0 && w[0] != 'p' {
+				s := sum[name]
+				sum[name], m.Top = [2]int{s[0] + n, s[1] + 1}, max(m.Top, n)
+			}
+		}
+		if x.Who != "" {
+			m, y := add(x.Who, x.Class), d.dropView(r, x)
+			m.Got = append(m.Got, GotOne{y.ID, y.Q, y.Slot, y.Name, y.Roll})
+		}
+	}
+	v.Full = all > 0 && rolled == 0
+	for i := range v.Group {
+		m := &v.Group[i]
+		if s := sum[m.Name]; s[1] > 0 {
+			m.Avg = (s[0] + s[1]/2) / s[1]
+		}
+		slices.SortStableFunc(m.Got, func(a, b GotOne) int { return cmp.Compare(b.Q, a.Q) })
+	}
+	rank := map[string]int{"T": 0, "H": 1, "D": 2, "": 3}
+	slices.SortStableFunc(v.Group, func(a, b MateView) int {
+		return cmp.Or(cmp.Compare(rank[a.Role], rank[b.Role]), cmp.Compare(a.Class, b.Class), cmp.Compare(a.Tree, b.Tree), strings.Compare(a.Name, b.Name))
+	})
 }
 
 // Tally is what the runs add up to: how often each boss of a dungeon went down and what it dropped.

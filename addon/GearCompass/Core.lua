@@ -359,11 +359,10 @@ function ns.clearGot()
 end
 
 -- talent points per tree; the tree with the most points is the specialization
-local function scanTalents(me)
-  local trees = ns.talents and ns.talents[me.class]
-  local cfg = C_ClassTalents and try(C_ClassTalents.GetActiveConfigID)
+function ns.treePoints(class, cfg)
+  local trees = ns.talents and ns.talents[class]
   if not trees or not cfg or secret(cfg) then return end
-  local p, best, read = { 0, 0, 0 }, 0, false
+  local p, read = { 0, 0, 0 }, false
   for t, nodes in ipairs(trees) do
     for _, node in ipairs(nodes) do
       local i = try(C_Traits.GetNodeInfo, cfg, node)
@@ -371,7 +370,11 @@ local function scanTalents(me)
       if type(r) == "number" and not secret(r) then read = true; p[t] = p[t] + r end
     end
   end
-  if not read then return end
+  return read and p or nil
+end
+local function scanTalents(me)
+  local p, best = ns.treePoints(me.class, C_ClassTalents and try(C_ClassTalents.GetActiveConfigID)), 0
+  if not p then return end
   for t = 1, 3 do if p[t] > (p[best] or 0) then best = t end end
   me.tree, me.points = best, table.concat(p, ",")
 end

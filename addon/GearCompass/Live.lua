@@ -161,7 +161,7 @@ local function walk()
   if news >= 10 and ns.writeLog() then news = 0 end
 end
 
-local slow, whose, TURNS = 0, 0, { 1, 2, 4, 5 }
+local slow, whose, TURNS = 0, 0, { 1, 2, 4, 5, 6 }
 local function tick()
   if wanted() then linger = 40 else linger = linger - 1 end
   if linger <= 0 then -- outside for four seconds: the app has seen it
@@ -182,6 +182,8 @@ local function tick()
     if q then say(4, q) end
     local r = ns.runText()
     if r then say(5, r) end
+    r = ns.rollText()
+    if r then say(6, r) end
   end
   turn = turn + 1
   if turn % 2 == 0 then

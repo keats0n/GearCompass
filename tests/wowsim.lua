@@ -59,13 +59,22 @@ function GetMinimapZoneText() return SIM.room or "" end
 function GetPlayerFacing() return SIM.face end
 function UnitAffectingCombat() return SIM.combat or false end
 function UnitIsDeadOrGhost() return SIM.dead == true end
-function UnitGUID(u) return u == "target" and SIM.target or nil end
+function UnitGUID(u) return u == "target" and SIM.target or SIM.party[u] and "Player-1-" .. SIM.party[u][1] or nil end
+-- roles, and looking at others: their talents come a little later, and only of those nearby
+function UnitGroupRolesAssigned(u) return SIM.roles and SIM.roles[u] or "NONE" end
+function UnitIsUnit(a, b) return a == b end
+function CanInspect(u) return SIM.theirs ~= nil and SIM.theirs[u] ~= nil end
+function NotifyInspect(u) assert(CanInspect(u)); SIM.looked = (SIM.looked or 0) + 1; SIM.looking = nil; SIM.asked = u; if SIM.answer then C_Timer.After(1, SIM_INSPECTED) end end
+function SIM_INSPECTED(guid) SIM.looking = SIM.asked; SIM_FIRE("INSPECT_READY", guid or UnitGUID(SIM.asked)) end
+function ClearInspectPlayer() SIM.looking = nil end
 INSTANCE_RESET_SUCCESS = "%s has been reset."
 LOOT_ITEM, LOOT_ITEM_SELF = SIM.deLoot and "%s bekommt Beute: %s." or "%s receives loot: %s.", SIM.deLoot and "Ihr erhaltet Beute: %s." or "You receive loot: %s."
 LOOT_ITEM_MULTIPLE, LOOT_ITEM_SELF_MULTIPLE = SIM.deLoot and "%s erhält Beute: %sx%d." or "%s receives loot: %sx%d.", SIM.deLoot and "Ihr erhaltet Beute: %sx%d." or "You receive loot: %sx%d."
+LOOT_ROLL_ROLLED_NEED, LOOT_ROLL_ROLLED_GREED = "|HlootHistory:%d|h[Loot]|h: Need Roll - %d for %s by %s", "|HlootHistory:%d|h[Loot]|h: Greed Roll - %d for %s by %s"
+LOOT_ROLL_PASSED, LOOT_ROLL_PASSED_SELF = "|HlootHistory:%d|h[Loot]|h: %s passed on: %s", "|HlootHistory:%d|h[Loot]|h: You passed on: %s"
 SIM.party, SIM.hist = {}, {}
 function UnitExists(u) return u == "player" or SIM.party[u] ~= nil end
-function UnitClass(u) if u == "player" then return "Shaman", "SHAMAN", 7 end local p = SIM.party[u]; return p[2], p[2]:upper(), 1 end
+function UnitClass(u) if u == "player" then return "Shaman", "SHAMAN", 7 end local p = SIM.party[u]; local c = p[2]:upper(); return p[2], c, ({ WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 })[c] end
 function IsInRaid() return false end
 SIM.clock = 0
 function GetTime() SIM.clock = SIM.clock + 0.1; return SIM.clock end
@@ -108,7 +117,7 @@ function GetInventoryItemLink(_, s) local i = SIM.equip[s]; return i and SIM_LIN
 function SIM_LINK(i) return "|cff1eff00|Hitem:" .. i .. (SIM.suffix[i] and "::::::::60::::1:12761" or "::::::::60:::::") .. "|h[" .. (SIM.suffix[i] and SIM.suffix[i].name or "x") .. "]|h|r" end
 function LoggingCombat(v) if v == false or v and (SIM.t or 0) >= 10 then SIM.logging = v end; if v ~= nil then SIM.logcalls = (SIM.logcalls or 0) + 1 end return SIM.logging end
 C_ClassTalents = { GetActiveConfigID = function() return 7 end }
-C_Traits = { GetNodeInfo = function(_, n) return { ID = n, ranksPurchased = SIM.talents[n] or 0 } end }
+C_Traits = { GetNodeInfo = function(cfg, n) return { ID = n, ranksPurchased = cfg == -1 and (SIM.looking and SIM.theirs[SIM.looking][n] or 0) or cfg ~= -1 and SIM.talents[n] or 0 } end }
 function IsPlayerSpell(s) return SIM.spells[s] or false end
 function GetProfessions() return 1, 2 end
 function GetProfessionInfo(i) return "x", 1, 1, 300, 0, 0, 165 end

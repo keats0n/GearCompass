@@ -454,6 +454,7 @@ type LootItem struct {
 	Low    bool    `json:"low,omitempty"`  // below the armor the class can wear
 	Kind   string  `json:"kind,omitempty"` // what is no gear: mat, recipe, quest, other
 	N      int     `json:"n,omitempty"`    // how many
+	Also   []int   `json:"also,omitempty"` // the same thing under other numbers
 }
 type LootBoss struct {
 	Name   Name       `json:"name"`
@@ -605,7 +606,7 @@ func (d *DB) addOwn(v *InstView, in *fInst, c *Char, r *Rater, h *History) {
 		var more []LootItem
 		for id := range items {
 			if slices.ContainsFunc(look, func(b LootBoss) bool {
-				return slices.ContainsFunc(b.Items, func(i LootItem) bool { return i.ID == id })
+				return slices.ContainsFunc(b.Items, func(i LootItem) bool { return i.ID == id || slices.Contains(i.Also, id) })
 			}) {
 				continue
 			}
@@ -626,6 +627,28 @@ func (d *DB) addOwn(v *InstView, in *fInst, c *Char, r *Rater, h *History) {
 		b.Items = append(b.Items, more[:min(most, len(more))]...)
 		sortLoot(b.Items)
 	}
+}
+
+// oneEach puts together what looks the same to the player: the head of Rend Blackhand is in the game once for each quest
+// that asks for it. The more likely one stands for all.
+func oneEach(l []LootItem) (out []LootItem) {
+	out = []LootItem{}
+	for _, x := range l {
+		k := slices.IndexFunc(out, func(o LootItem) bool {
+			return o.Kind != "" && o.Kind != "recipe" && o.Kind != "mat" && o.Kind == x.Kind && o.Q == x.Q && o.Name.En == x.Name.En
+		})
+		if k < 0 {
+			out = append(out, x)
+			continue
+		}
+		o := &out[k]
+		if x.Goal && !o.Goal || x.Goal == o.Goal && x.Chance > o.Chance {
+			x.Also, *o = append(append([]int{}, o.Also...), o.ID), x
+		} else {
+			o.Also = append(o.Also, x.ID)
+		}
+	}
+	return
 }
 
 func sortLoot(l []LootItem) {
@@ -677,6 +700,7 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst, all bool) *InstView {
 				seen[l.id] = true
 			}
 		}
+		x.Items = oneEach(x.Items)
 		sortLoot(x.Items)
 		x.Opt = b.Kind == "boss" && !onRoute(in, b)
 		if b.Kind == "boss" || b.Kind == "rare" {

@@ -33,7 +33,10 @@ func (d *DB) iconName(item int) string {
 	} else if i := d.g.Materials[k]; i != nil {
 		ic = i.Ic
 	}
-	return d.de.Icons[strconv.Itoa(ic)]
+	if n := d.de.Icons[strconv.Itoa(ic)]; n != "" {
+		return n
+	}
+	return iconNames()[strconv.Itoa(max(ic, itemIcons()[k]))]
 }
 
 // cached returns the file, or fetches it; an old copy is better than none when the network is gone.
@@ -68,7 +71,21 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	n := a.db.iconName(id)
 	a.mu.Unlock()
+	if n == "" && id > 0 && !a.noNet() { // newer than our data: Wowhead knows
+		n = a.askIcon(id)
+	}
 	a.sendIcon(w, r, n)
+}
+
+// askIcon takes the name of an item's picture out of Wowhead's tooltip.
+func (a *App) askIcon(id int) string {
+	b, err := cached(filepath.Join(a.dir, "tips", "en", strconv.Itoa(id)+".json"), 7*24*time.Hour, tipBase+strconv.Itoa(id)+"?dataEnv=16&locale=0", 1<<20,
+		func(b []byte) bool { var t tip; return json.Unmarshal(b, &t) == nil && t.Tooltip != "" })
+	var t tip
+	if err != nil || json.Unmarshal(b, &t) != nil {
+		return ""
+	}
+	return strings.ToLower(t.Icon)
 }
 
 // every picture of the game by its number, for what the item data does not know: saved gear sets, shirts, tabards
@@ -78,6 +95,18 @@ var iconFile []byte
 var iconNames = sync.OnceValue(func() map[string]string {
 	m := map[string]string{}
 	if b, err := gunzip(iconFile); err == nil {
+		json.Unmarshal(b, &m)
+	}
+	return m
+})
+
+// which of them the items have that are no gear: quest items, letters, keys, food. Built by tools/icons.py.
+//
+//go:embed data/itemicons.json.gz
+var itemIconFile []byte
+var itemIcons = sync.OnceValue(func() map[string]int {
+	m := map[string]int{}
+	if b, err := gunzip(itemIconFile); err == nil {
 		json.Unmarshal(b, &m)
 	}
 	return m
@@ -129,6 +158,7 @@ type tip struct {
 	Name    string `json:"name"`
 	Quality int    `json:"quality"`
 	Tooltip string `json:"tooltip"`
+	Icon    string `json:"icon"`
 }
 
 func (a *App) serveTip(w http.ResponseWriter, r *http.Request) {

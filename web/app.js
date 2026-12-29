@@ -990,7 +990,36 @@ function gallery(){
 const when=(s,short)=>{const d=new Date(s*1000),n=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),k=Math.round((day(n)-day(d))/864e5),loc=lang==="de"?"de-DE":"en-GB",c=d.toLocaleTimeString(loc,{hour:"2-digit",minute:"2-digit"});
   return short==="time"?c:(k===0?t("rn_today"):k===1?t("rn_yest"):d.toLocaleDateString(loc,{day:"2-digit",month:"2-digit",year:d.getFullYear()===n.getFullYear()?undefined:"numeric"}))+(short?"":", "+c)};
 const since=s=>{const x=when(s,true);return x===t("rn_today")||x===t("rn_yest")?x.toLowerCase():x};
-const mate=(n,c)=>h("b",{class:"cls c"+(c||0)},n.replace(/-.*/,""));
+// people: the name in the colour of the class leads to their page in the armory, which goes by name and surname
+const armory=p=>p&&p.includes(" ")&&["eu","us",""].includes(S.region||"")?`https://timesaver.gg/tools/wow-forever/armory/${S.region||"eu"}/${encodeURIComponent(p.trim().toLowerCase().replace(/\s+/g,"-"))}`:"";
+function pageOf(n){ // the player goes by the first name; the surname is in the group of a run
+  if(n.includes(" "))return n;
+  for(const r of [liveV&&liveV.run,...(runs?runs.runs:[])])for(const m of r?r.group:[])if(m.name===n&&m.page)return m.page;
+  return "";
+}
+function mate(n,c,page){
+  const u=armory(page||pageOf(n)),a={class:"cls c"+(c||0)},x=n.replace(/-.*/,"");
+  return u?h("a",{...a,href:u,target:"_blank",rel:"noreferrer",title:t("ro_page")},x):h("b",a,x);
+}
+// the pictures of the three talent trees, and of the class where nobody has seen the talents
+const TREEPIC={1:[132355,132347,132341],2:[135920,135893,135873],3:[132164,132222,132215],4:[132292,132090,132320],5:[135987,237542,136207],7:[136048,136051,136052],8:[135932,135810,135846],9:[136145,136172,136186],11:[136096,132115,136041]};
+const CLASSPIC={1:626008,2:626003,3:626000,4:626005,5:626004,7:626006,8:626001,9:626007,11:625999};
+const playName=m=>m.tree&&t("spc")[m.class]?t("spc")[m.class][m.tree-1]:t("cls")[m.class]||"";
+const playPic=m=>{const id=m.tree?TREEPIC[m.class][m.tree-1]:CLASSPIC[m.class];return h("span.play",{class:"c"+(m.class||0),title:[playName(m),m.pts].filter(Boolean).join(", ")},m.class?crest(m.class,"xs"):null,id?h("img",{src:"/pic/"+id,alt:playName(m),onload(){this.classList.add("in")},onerror(){this.remove()}}):null)};
+const ROLEPIC={T:"M12 2.500l8 2.500v6c0 5.500-3.500 9-8 11-4.500-2-8-5.500-8-11V5z",H:"M9 3h6v6h6v6h-6v6H9v-6H3V9h6z",D:"M4 3l3 .500L16.500 13l1.500-1.500 1.500 1.500-2 2 3 3.500-2 2-3.500-3-2 2L11.500 18l1.500-1.500L3.500 7zM20 3l-.500 4-3.500 3.500L13.500 8 17 4zM7.500 13.500L10 16l-3 3 .500 1-1.500 1.500L2.500 18 4 16.500l1 .500z"};
+const ROLES=[["T","ro_t"],["H","ro_h"],["D","ro_d"],["","ro_x"]];
+const roleMark=k=>{const v=svgEl("svg",{viewBox:"0 0 24 24",class:"role "+k,"aria-hidden":"true"});v.append(svgEl("path",{d:ROLEPIC[k]}));return v};
+// the group, tanks first, and what the run has brought everybody
+function roster(r){
+  const known=r.group.some(m=>m.role==="T"||m.role==="H"),full=r.full;
+  const count=(k,n)=>n?h("span.rl",{title:t(full?"ro_"+k:"ro_"+k+"W",{n})},n+" ",h("img",{src:"/game/roll/"+k,alt:t(k==="need"?"rl_n":"rl_g")})):null;
+  const row=m=>h("li",{class:m.me?"me":""},playPic(m),h("div",null,h("div.pl",null,mate(m.name,m.class,m.page),h("small",{title:playName(m)},playName(m))),
+    h("div.gains",null,m.got?h("span.gots",null,m.got.map(x=>h("span",hover(x.id),ico(x.id,x.q,x.slot,"xs")))):h("span.none",null,t("ro_none")),count("need",m.need),count("greed",m.greed),full&&(m.pass||m.avg)?h("span.pav",null,m.pass?h("span",null,t("ro_pass",{n:m.pass})):null,m.avg?h("span",{title:t("ro_avgS",{n:m.avg,m:m.top})},"Ø "+m.avg):null):null)));
+  const block=(k,name,l)=>l.length?h("section",{class:"b"+(k||"x")},name?h("h4",null,k?roleMark(k):null,t(name),l.length>1?h("small",null,String(l.length)):null):null,h("ul",null,l.map(row))):null;
+  const all=[...r.bosses.flatMap(b=>b.drops),...r.rest],by=k=>all.filter(x=>x.roll&&k.includes(x.roll[0])).length,sum=(k,n,x)=>n?h("span.rl",{title:t(x,{n})},n+" ",h("img",{src:"/game/roll/"+k,alt:t(k==="need"?"rl_n":"rl_g")})):null,p=by("p");
+  return h("div.roster",{class:known?"":"flat"},known?ROLES.map(([k,n])=>block(k,n,r.group.filter(m=>(m.role||"")===k))):block("","",r.group),
+    all.length?h("p.rosum",null,h("b",null,t(all.length===1?"ro_item":"ro_items",{n:all.length})),sum("need",by("no"),"ro_needT"),sum("greed",by("gt"),"ro_greedT"),p?h("span",null,t("ro_free",{n:p})):null):null);
+}
 // need and greed are the dice and the coin of the game, behind the number as in its own list of rolls
 const ROLL={n:"need",g:"greed"};
 const rolled=r=>{const k=r[0],n=r.slice(1);return r==="p"?h("span",null,t("rl_p")):ROLL[k]?h("span.rl",{title:t("rl_"+k)},n?n+" ":null,h("img",{src:"/game/roll/"+ROLL[k],alt:t("rl_"+k)})):h("span",null,t("rl_"+k)+(n?" "+n:""))};
@@ -998,7 +1027,7 @@ const winner=x=>x.who?[mate(x.who,x.class),x.roll?rolled(x.roll):null]:x.roll===
 const dropRow=(x,time)=>h("li",{class:"g"+x.q+(x.me?" me":"")+(listed(x.id)?" goal":"")},named(x,h("small",null,[listed(x.id)?h("span.flag0",null,t("i_isgoal")):null,x.n>1?h("span",null,x.n+"×"):null,winner(x),time?h("span",null,when(x.t,"time")):null]),"s"));
 function runsPage(){
   const key=instKey.slice(6),me=!!F.runMe,all=runs.runs,pick=l=>me?l.filter(x=>x.me):l,L=runs.inst.slice().sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)),sum=L.reduce((n,i)=>n+i.n,0);
-  const head=[hero("ruins",[h("h1",null,t("runs")),h("p.sub",null,t("rn_sub"))]),instTabs()];
+  const head=[hero("ruins",[h("h1",null,t("runs")),h("p.sub",null,t("rn_sub"))],null,all[0]),instTabs()];
   if(!sum)return [head,h("div.panel",null,h("h2.sec",null,t("rn_none")),h("p.lead",null,t("rn_noneS")))];
   const T=runs.tally,seen=new Map();for(const r of all)for(const b of [...r.bosses,{enc:0,drops:r.rest}])for(const x of b.drops)if(!seen.has(x.id))seen.set(x.id,x);
   const shown=all.filter(r=>!me||r.rest.some(x=>x.me)||r.bosses.some(b=>b.drops.some(x=>x.me)));
@@ -1019,7 +1048,7 @@ function runCard(r,pick,open){
   const mins=Math.max(1,Math.round((r.end-r.start)/60)),mine=[...r.bosses.flatMap(b=>b.drops),...r.rest].filter(x=>x.me),rest=pick(r.rest),several=S.chars.length>1;
   const facts=[r.of?t("rn_boss",{a:r.down,b:r.of})+(r.extra?" "+t("rn_extra",{n:r.extra}):""):"",mins>=60?t("rn_h",{h:Math.floor(mins/60),m:mins%60}):t("rn_min",{n:mins}),several?r.char.split("-")[0]:""].filter(Boolean).join(", ");
   return h("details.run",{open},h("summary",null,h("span.runpic",null,view2(r)),h("span.runname",null,h("b",null,N(r.name)),h("small",null,when(r.start))),h("small.facts",null,facts),h("span.won",{"aria-label":t("rn_mine")},mine.slice(0,6).map(x=>ico(x.id,x.q,x.slot,"s")))),
-    h("div.runbody",null,r.group.length>1?h("p.mates",null,r.group.map(m=>mate(m.name,m.class))):null,
+    h("div.runbody",null,r.group.length>1?roster(r):null,
       r.bosses.map(b=>{const l=pick(b.drops);return h("section",null,h("h3",null,face(b.look,b.kind,"s"),N(b.name)||t("rn_boss1"),h("small",null,when(b.t,"time"))),l.length?h("ul",null,l.map(x=>dropRow(x))):h("p.lnone",null,t(b.drops.length?"rn_notme":"rn_nodrop")))}),
       rest.length?h("section",null,h("h3",null,t("rn_rest")),h("ul",null,rest.map(x=>dropRow(x,true)))):null,
       h("p.runfoot",null,h("button.linkish.forget",{async onclick(e){const b=e.currentTarget;if(!b.sure){b.sure=1;b.textContent=t("rn_sure");return}await api("forget",{run:r.id});await fetchView();draw()}},t("rn_forget")))));
@@ -1180,12 +1209,23 @@ async function liveTick(){
 const mine=()=>liveV&&planD&&liveV.inst===planD.key; // the map on show is the dungeon the player is in
 const downE=()=>mine()?liveV.down:[];
 const isDown=z=>z.e.some(e=>downE().includes(e));
-const lootOf=z=>liveI?liveI.bosses.find(b=>z.e.length?z.e.includes(b.enc):N(b.name)===N(z.name)):null;
+// what the panel can show: the stops of the route, and after them the loot that belongs to no stop: of bosses the route leaves
+// out, what several share, and what any creature may drop
+let bagsOf=null,bags=[];
+function allStops(){
+  if(bagsOf!==liveI||bags.plan!==planD){
+    const left=liveI?liveI.bosses.filter(b=>b.items.length&&!planD.stops.some(z=>z.e.length?z.e.includes(b.enc):b.name.en===z.name.en)):[],rank={shared:1,trash:2};
+    bagsOf=liveI;bags=left.sort((a,b)=>(rank[a.kind]||0)-(rank[b.kind]||0)).map(b=>({b,e:b.enc?[b.enc]:[],name:b.name,look:b.look,k:rank[b.kind]?"bag":b.kind==="rare"?"rare":"optional",bag:rank[b.kind]?b.kind:""}));bags.plan=planD;
+  }
+  return planD.stops.concat(bags);
+}
+const lootOf=z=>z.b?z.b:liveI?liveI.bosses.find(b=>z.e.length?z.e.includes(b.enc):b.name.en===z.name.en):null;
+const stopName=z=>z.bag?t(z.bag==="trash"?"lt_trash":"shared"):N((z.name.de!==z.name.en?z:lootOf(z)||z).name); // the route knows some of them only in English
 function curStop(){ // what the panel shows: the fight, what was clicked, or what comes next
   if(!planD)return null;
   const f=mine()&&liveV.fight&&planD.stops.find(z=>z.e.includes(liveV.fight));
   if(f)return [f,"fight"];
-  const c=liveSel!==""&&planD.stops[liveSel];if(c)return [c,isDown(c)?"down":"pick"];
+  const c=liveSel!==""&&allStops()[liveSel];if(c)return [c,c.bag?"bag":isDown(c)?"down":"pick"];
   if(mine()&&liveV.next){const n=planD.stops.find(z=>z.e.some(e=>liveV.next.includes(e)));if(n)return [n,"next"]}
   const l=planD.stops.filter(z=>z.k==="boss");
   if(mine()&&l.length&&l.every(isDown))return [l[l.length-1],"clear"];
@@ -1195,7 +1235,7 @@ const svgEl=(n,a)=>{const e=document.createElementNS("http://www.w3.org/2000/svg
 const ptsOf=p=>{let o="";for(let i=0;i+1<p.length;i+=2)o+=(p[i]*1002).toFixed(1)+","+(p[i+1]*668).toFixed(1)+" ";return o};
 function floorNow(){
   const P=mine()&&liveV.pos,c=curStop();
-  const f=liveF||P&&P.f||c&&c[0].f;
+  const f=liveF||P&&P.f||c&&c[0].f||LP&&LP.floor;
   return planD.floors.find(x=>x.id===f)||planD.floors[0];
 }
 function floorMap(){
@@ -1217,11 +1257,11 @@ function floorMap(){
   LP.dots=h("div.dots");e.append(LP.dots);
   LP.wide=[];LP.stops=planD.stops.map((z,k)=>{if(z.f!==f.id)return null;
     const l=lootOf(z),goal=l&&l.items.some(x=>x.goal),ups=l?l.items.filter(x=>x.gain&&!x.beaten).length:0;
-    const b=h("button.lstop",{class:z.k,"aria-label":N(z.name),onclick(){liveSel=liveSel===k?"":k;liveUpdate(true)}},face(z.look,z.k==="boss"?"boss":"rare","m"),z.n?h("span.num",null,String(z.n)):null,goal?h("span.gs",null,starSvg()):null,h("span.lab",null,N(z.name),ups?h("i",null,"+"+ups):null));
+    const b=h("button.lstop",{class:z.k,"aria-label":stopName(z),onclick(){liveSel=liveSel===k?"":k;liveUpdate(true)}},face(z.look,z.k==="boss"?"boss":"rare","m"),z.n?h("span.num",null,String(z.n)):null,goal?h("span.gs",null,starSvg()):null,h("span.lab",null,stopName(z),ups?h("i",null,"+"+ups):null));
     b.style.left=z.x*100+"%";b.style.top=z.y*100+"%";e.append(b);return b});
   LP.far=h("div.lfar",{hidden:true});e.append(LP.far);
   LP.me=h("div.lme",{hidden:true},h("i"),(()=>{const v=svgEl("svg",{viewBox:"0 0 24 24"});v.append(svgEl("path",{d:"M12 2l7 19-7-5-7 5z"}));return v})());e.append(LP.me);
-  LP.inner=e;box.replaceChildren(e);if(liveZ.auto!==false)fitMap(f);zoomMap();
+  LP.inner=e;box.replaceChildren(LP.back,e);if(liveZ.auto!==false)fitMap(f);zoomMap();
 }
 // close enough that the dungeon fills the frame, with room for the names
 function fitMap(f){
@@ -1268,13 +1308,17 @@ function lootLine(x,got,n){
   return h("li",{class:"g"+x.q+(x.goal?" goal":forMe(x)?" up":"")+(got?" got":"")},named(x,h("small",null,[x.goal?h("span.flag0",null,t("i_isgoal")):null,up?h("span.gain",null,"+"+nf(x.gain.v,1)+" "+unit(liveI&&liveI.unit)):null,up||x.goal&&!what?null:h("span",null,what),x.chance?h("span",null,pc(x.chance)):null,
     got?h("span.ran",null,"✓ ",got.who?mate(got.who,got.class):t("lt_got")):n&&!x.chance?h("span",null,t("lt_seen",{n})):null]),"s"),plus(x.id,listed(x.id),N(x.name),true));
 }
+// everything the boss on show can drop: what is for you first, then the rest; with it what came of it in this run and before
 function bossPanel(){
   const c=curStop();if(!c)return null;
-  const [z,s]=c,b=lootOf(z),items=b?b.items.slice().sort(byWorth):[];
-  const good=items.filter(forMe),rest=items.filter(x=>!good.includes(x)),row=x=>lootLine(x);
-  return h("section.lboss",{class:"is-"+s},h("p.state",null,h("i"),t("ls_"+s)),figure(z.look,z.k,true),h("h2",null,N(z.name)),z.note&&N(z.note)?h("p.lnote",null,N(z.note)):null,
-    good.length?h("section.lups",null,h("h3",null,t("ll_ups"),h("span",{title:t("ch_killS")},b.chance?t("ch_kill",{p:about(b.chance)}):String(good.length))),h("ul.lloot",null,good.map(row))):h("p.lnone",null,t(real()?"ll_none":"ll_all")),
-    rest.length?h("details.lrest",{open:restOpen,ontoggle(e){restOpen=e.target.open;try{localStorage.gcRest=restOpen?"1":"0"}catch{}}},h("summary",null,t(real()?"ll_rest":"ll_rest0"),h("span",null,String(rest.length))),h("ul.lloot",null,rest.map(row))):null);
+  const [z,s]=c,b=lootOf(z),items=b?b.items.slice().sort(byWorth):[],run=mine()&&liveV.run,T=liveI&&liveI.tally;
+  const got=!run||!b?[]:z.bag?run.rest:(run.bosses.find(r=>b.enc?r.enc===b.enc:r.name.en===b.name.en)||{drops:[]}).drops;
+  const had=T&&b&&T.items[b.enc||(z.bag?0:-1-liveI.bosses.indexOf(b))],same=(x,id)=>x.id===id||(x.also||[]).includes(id);
+  const row=x=>lootLine(x,got.find(g=>same(x,g.id)),had&&Object.keys(had).reduce((n,id)=>n+(same(x,+id)?had[id].n:0),0));
+  const good=items.filter(forMe),rest=items.filter(x=>!good.includes(x));
+  return h("section.lboss",{class:"is-"+s},z.bag?null:h("p.state",null,h("i"),t("ls_"+s)),z.bag?h("div.figure",null,h("i"),h("span.heap",null,starSvg())):figure(z.look,z.k==="boss"?"boss":"rare",true),h("h2",null,stopName(z)),z.bag?h("p.lnote",null,z.bag==="trash"?t("lt_trashS"):null):z.note&&N(z.note)?h("p.lnote",null,N(z.note)):null,
+    good.length?h("section.lups",null,h("h3",null,t("ll_ups"),b.chance?h("span",{title:t("ch_killS")},t("ch_kill",{p:about(b.chance)})):h("span",null,String(good.length))),h("ul.lloot",null,good.map(row))):h("p.lnone",null,t(!real()?"ll_all":z.bag?"ll_noneB":"ll_none")),
+    rest.length?h("details.lrest",{open:restOpen||s==="pick"||s==="down"||s==="bag"},h("summary",{onclick(e){restOpen=!e.currentTarget.parentNode.open;try{localStorage.gcRest=restOpen?"1":"0"}catch{}}},t(real()?"ll_rest":"ll_rest0"),h("span",null,String(rest.length))),h("ul.lloot",null,rest.map(row))):null);
 }
 // what this run has brought so far: boss by boss in the order they fell, what other creatures dropped at the end
 function runLoot(run){
@@ -1282,25 +1326,6 @@ function runLoot(run){
   return [...run.bosses.filter(b=>b.drops.length).map(b=>({b,l:b.drops})),...(run.rest.length?[{b:null,l:run.rest}]:[])];
 }
 const lootHead=(b,extra)=>[b&&b.kind!=="trash"&&b.kind!=="shared"?face(b.look,b.kind,"s"):h("span.heap",null,starSvg()),h("b",null,!b||b.kind==="trash"?t("lt_trash"):b.kind==="shared"?t("shared"):N(b.name)||t("rn_boss1")),extra];
-// everything the dungeon can drop, in the same order
-function lootTable(){
-  if(!liveI)return null;
-  const run=mine()&&liveV.run,T=liveI.tally,stops=planD.stops,left=liveI.bosses.filter(b=>b.items.length),rows=[];
-  stops.forEach((z,k)=>{const b=lootOf(z);if(b&&left.includes(b)){left.splice(left.indexOf(b),1);rows.push({b,z,k})}});
-  const rank={boss:0,rare:1,shared:2,trash:3};
-  rows.push(...left.map(b=>({b})).sort((x,y)=>(rank[x.b.kind]??1)-(rank[y.b.kind]??1)));
-  const order=r=>r.z&&r.z.k==="boss"?0:r.b.kind==="trash"?3:r.b.kind==="shared"?2:1;
-  rows.sort((x,y)=>order(x)-order(y));
-  const drops=b=>!run?[]:b.kind==="trash"||b.kind==="shared"?run.rest:(run.bosses.find(r=>b.enc?r.enc===b.enc:N(r.name)===N(b.name))||{drops:[]}).drops;
-  const c=curStop();
-  return rows.map(({b,z,k})=>{
-    const got=drops(b),had=T&&T.items[b.enc||(b.kind==="trash"||b.kind==="shared"?0:-1-liveI.bosses.indexOf(b))],down=z&&isDown(z);
-    const head=lootHead(b,h("small",null,z&&z.k!=="boss"||b.kind==="rare"||b.opt?t(b.kind==="rare"||z&&z.k==="rare"?"ll_rare":"ll_opt"):null));
-    if(z&&z.n)head.unshift(h("span.no",null,String(z.n)));
-    return h("section",{class:(down?"done ":"")+(c&&z===c[0]?"now":"")},z?h("button.lthead",{title:t("lt_show"),onclick(){liveSel=k;liveF=z.f;liveUpdate(true)}},head):h("div.lthead",null,head),
-      h("ul.lloot",null,b.items.slice().sort(byWorth).map(x=>lootLine(x,got.find(g=>g.id===x.id),had&&had[x.id]&&had[x.id].n))));
-  });
-}
 function into(l,e){ // scrolls a list as far as needed, without moving the page
   if(!l||!e||l.scrollHeight<=l.clientHeight+1)return;
   const a=e.getBoundingClientRect().top-l.getBoundingClientRect().top+l.scrollTop,b=a+Math.min(e.offsetHeight,l.clientHeight-12);
@@ -1311,11 +1336,12 @@ function liveUpdate(force){
   if(!LP||!planD)return;
   const v=liveV,on=mine(),f=floorNow();
   if(LP.floor!==f.id||LP.style!==liveStyle){floorMap();LP.tabs.replaceChildren(...floorTabs())}
-  const c=curStop(),key=c?[planD.stops.indexOf(c[0]),c[1],lang].join():"";
-  if(LP.key!==key||force){LP.key=key;const p=bossPanel();LP.panel.replaceChildren(...(p?[p]:[]));showInList(c&&planD.stops.indexOf(c[0]))}
+  const run=on&&v.run,parts=runLoot(run),dk=JSON.stringify([lang,parts.map(p=>[p.b&&p.b.enc,p.l.map(x=>[x.id,x.t,x.who,x.roll,listed(x.id)])])]);
+  const c=curStop(),all0=allStops(),at=c?all0.indexOf(c[0]):-1,key=c?[at,c[1],dk].join():"";
+  if(LP.key!==key||force){LP.key=key;const p=bossPanel(),y=LP.at===at?LP.panel.scrollTop:0;LP.panel.replaceChildren(...(p?[p]:[]));LP.panel.scrollTop=y;if(LP.at!==at)showInList(at);LP.at=at}
   LP.stops.forEach((b,k)=>{if(!b)return;const z=planD.stops[k];b.classList.toggle("done",isDown(z));b.classList.toggle("fight",on&&z.e.includes(v.fight));b.classList.toggle("next",!!c&&c[1]==="next"&&c[0]===z);b.classList.toggle("sel",!!c&&c[0]===z)});
   placeNames();
-  LP.list.forEach((b,k)=>{const z=planD.stops[k];b.classList.toggle("done",isDown(z));b.setAttribute("aria-current",!!c&&c[0]===z)});
+  LP.list.forEach((b,k)=>{const z=all0[k];b.classList.toggle("done",isDown(z));b.setAttribute("aria-current",!!c&&c[0]===z)});
   // an arrow only where the log has just told place and direction; after some steps a dot for the last place, and how far one can be from it
   const P=on&&v.pos,sure=P&&P.exact&&!v.reach&&v.moved<=8;LP.me.hidden=!P||P.f!==f.id;LP.far.hidden=!P||P.f!==f.id||!v.reach;
   if(P&&P.f===f.id){for(const e of [LP.me,LP.far]){e.style.left=P.x*100+"%";e.style.top=P.y*100+"%"}
@@ -1327,11 +1353,7 @@ function liveUpdate(force){
   const all=planD.stops.filter(z=>z.k==="boss"),n=all.filter(isDown).length;
   LP.count.replaceChildren(t("ll_count",{a:n,b:all.length}));LP.bar.style.width=all.length?100*n/all.length+"%":"0";
   LP.room.replaceChildren(on&&v.room?N(v.room):"",P&&!sure?h("small",{title:t("ll_why")},(v.room?" ":"")+(P.exact?t(v.moved>8?"ll_last":"ll_age",{t:P.age<100?t("ll_sec",{n:P.age}):t("ll_min",{n:Math.round(P.age/60)}),m:v.moved}):t("ll_about"))):"");
-  const run=on&&v.run,parts=runLoot(run),dk=JSON.stringify([lang,parts.map(p=>[p.b&&p.b.enc,p.l.map(x=>[x.id,x.t,x.who,x.roll,listed(x.id)])])]);
-  if(dk!==LP.dropKey){const fresh=LP.dropKey!==undefined;LP.dropKey=dk;LP.drops.hidden=!parts.length;LP.drops.replaceChildren(h("h3",null,t("rn_live"),h("span",null,String(parts.reduce((n,p)=>n+p.l.length,0)))),...parts.map(p=>h("section",null,h("h4",null,lootHead(p.b)),h("ul",null,p.l.map(x=>dropRow(x))))));if(fresh&&parts.length)into(LP.scroll,LP.drops)} // something new has dropped: into sight with it
-  const tk=dk+"|"+[c?planD.stops.indexOf(c[0]):"",...downE()].join();
-  if(tk!==LP.tableKey||force){LP.tableKey=tk;const l=lootTable()||[],y=LP.table.scrollTop;LP.table.replaceChildren(...l);LP.table.scrollTop=y;LP.tableN.textContent=t("lt_n",{n:liveI?new Set(liveI.bosses.flatMap(b=>b.items.map(x=>x.id))).size:0})}
-  const at=c?planD.stops.indexOf(c[0]):-1;if(at!==LP.tableAt&&LP.table.clientHeight){LP.tableAt=at;into(LP.table,LP.table.querySelector(".now"))} // the boss it is about comes into sight
+  if(dk!==LP.dropKey){const fresh=LP.dropKey!==undefined;LP.dropKey=dk;LP.drops.hidden=!parts.length;LP.drops.replaceChildren(h("h3",null,t("rn_live"),h("span",null,String(parts.reduce((n,p)=>n+p.l.length,0)),solo?null:h("button.linkish",{onclick(){go("dungeons","@runs:"+planD.key)}},t("ro_go")))),...parts.map(p=>h("section",null,h("h4",null,lootHead(p.b)),h("ul",null,p.l.map(x=>dropRow(x))))));if(fresh&&parts.length)into(LP.scroll,LP.drops)} // something new has dropped: into sight with it
   const roll=on||!planD?v.loot||[]:[];
   LP.roll.hidden=!roll.length;
   if(roll.join()!==LP.rolls){LP.rolls=roll.join();LP.roll.replaceChildren(h("b",null,t("ll_roll")),...roll.map(id=>{const x=liveI&&liveI.bosses.flatMap(b=>b.items).find(i=>i.id===id);const it=S.items.find(i=>i.id===id);return x||it?h("span",{class:listed(id)?"goal":""},named(x||it,listed(id)?h("small",null,t("i_isgoal")):null,"s")):null}).filter(Boolean))}
@@ -1343,7 +1365,6 @@ function upsFor(){
   const sets=S.los.some(l=>l.set),name=l=>l.set?`${N(l.name)} (${N(l.spn)})`:sets&&l.key===""?`${t("lo_worn")} (${N(l.spn)})`:N(l.spn);
   return h("label.lopick",null,h("span",null,t("lo_for")),pickList(t("lo_for"),[...S.los.map(l=>[l.key,name(l)]),...S.others.map(o=>[o.key,N(o.name)])],S.lo,k=>pickLo((S.los.find(l=>l.key===k)||{}).on?"":k)));
 }
-let tableOpen=null;try{tableOpen={"1":true,"0":false}[localStorage.gcTable]??null}catch{} // null: open where there is room beside the map
 let restOpen=true;try{restOpen=localStorage.gcRest!=="0"}catch{}
 function conn(){ // how good the connection to the game is
   const v=liveV,s=!v.on?"off":v.strip?"good":!v.game?"nogame":v.inst||v.always?"nostrip":"wait";
@@ -1357,10 +1378,10 @@ function livePage(){
   const help=liveV.on&&!liveV.strip&&liveV.game&&liveV.inst?h("div.lhelp.small",null,h("p",null,t("lh_nostrip"))):null;
   LP=null;
   if(!planD)return h("div.livewrap",null,head,help,h("div.lempty",null,h("h2",null,t("ll_emptyH")),h("p",null,t("ll_empty")),h("div.cards",null,insts0().filter(i=>i.ups&&i.fit!==2).sort(bestFirst).slice(0,6).map(i=>h("button.dcard",{async onclick(){liveKey=i.key;await fetchView();draw()}},view2(i),h("span.txt",null,h("b",null,N(i.name)),h("small",null,levels(i))))))));
-  LP={box:h("div.lmap"),hint:h("p.lhint",{hidden:true},t("ll_nopic")),tabs:h("div.seg.ftabs",{role:"group","aria-label":t("ll_floors")}),panel:h("div"),count:h("span"),bar:h("i"),room:h("p.lroom"),roll:h("div.lroll",{hidden:true}),drops:h("div.ldrops",{hidden:true}),table:h("div.ltgroups"),tableN:h("span")};
+  LP={box:h("div.lmap"),hint:h("p.lhint",{hidden:true},t("ll_nopic")),tabs:h("div.seg.ftabs",{role:"group","aria-label":t("ll_floors")}),panel:h("div.lpanel"),back:h("div.lback",{"aria-hidden":"true"},view2({map:liveI&&liveI.map,art:true})),count:h("span"),bar:h("i"),room:h("p.lroom"),roll:h("div.lroll",{hidden:true}),drops:h("div.ldrops",{hidden:true})};
   const f=floorNow(),both=planD.floors.some(x=>x.drawn)&&planD.floors.some(x=>x.mini);
-  LP.list=planD.stops.map((z,k)=>{const l=lootOf(z),goal=l&&l.items.some(x=>x.goal),ups=l?l.items.filter(x=>x.gain&&!x.beaten).length:0;
-    return h("button",{class:z.k,onclick(){liveSel=liveSel===k?"":k;liveF=z.f;liveUpdate(true)}},h("span.no",null,z.n?String(z.n):"◇"),face(z.look,z.k==="boss"?"boss":"rare","s"),h("b",null,N(z.name),z.k!=="boss"?h("small",null,t(z.k==="rare"?"ll_rare":"ll_opt")):null),goal?h("i.star",{title:t("i_isgoal")},starSvg()):null,ups?h("span.count",null,"+"+ups):null)});
+  LP.list=allStops().map((z,k)=>{const l=lootOf(z),goal=l&&l.items.some(x=>x.goal),ups=l?l.items.filter(x=>x.gain&&!x.beaten).length:0;
+    return h("button",{class:z.k,onclick(){liveSel=liveSel===k?"":k;if(z.f)liveF=z.f;liveUpdate(true)}},h("span.no",null,z.n?String(z.n):"◇"),z.bag?h("span.heap",null,starSvg()):face(z.look,z.k==="boss"?"boss":"rare","s"),h("b",null,stopName(z),z.k!=="boss"?h("small",null,z.bag?t(l.items.length===1?"ro_item":"ro_items",{n:l.items.length}):t(z.k==="rare"?"ll_rare":"ll_opt")):null),goal?h("i.star",{title:t("i_isgoal")},starSvg()):null,ups?h("span.count",null,"+"+ups):null)});
   floorMap();LP.tabs.replaceChildren(...floorTabs());LP.tabs.hidden=planD.floors.length<2;
   let drag=null;
   const box=LP.box,mineLP=LP;
@@ -1370,8 +1391,7 @@ function livePage(){
   box.addEventListener("pointermove",e=>{if(!drag)return;const q=boxOf();liveZ.x=drag.ox+(e.clientX-drag.x)/q.w*100;liveZ.y=drag.oy+(e.clientY-drag.y)/q.h*100;liveZ.auto=false;zoomMap()});
   box.addEventListener("pointerup",()=>{drag=null;box.classList.remove("drag")});
   const page=h("div.livewrap",null,head,help,h("div.lgrid",null,h("div.lleft",null,LP.roll,box,LP.hint,h("div.lbar",null,LP.tabs,LP.room,h("span.end",null,both?h("div.seg",{role:"group","aria-label":t("ll_style")},["mini","drawn"].map(k=>h("button",{"aria-pressed":liveStyle===k,onclick(){liveStyle=k;try{localStorage.gcMap=k}catch{}draw()}},t("ll_"+k)))):null,h("button.btn",{onclick(){liveZ={z:1,x:0,y:0};liveF=0;floorMap();LP.tabs.replaceChildren(...floorTabs());liveUpdate()}},t("ll_whole"))))),
-    h("aside.lright",null,LP.panel,h("section.lroute",null,h("h3",null,t("ll_route"),LP.count),h("div.lprog",null,LP.bar),LP.scroll=h("div.lscroll",null,h("div.llist",null,LP.list),LP.drops))),
-    LP.sheet=h("section.ltable",{class:tableOpen===null?"":tableOpen?"open":"shut"},h("button.lthand",{"aria-expanded":"true",onclick(){tableOpen=!LP.table.offsetHeight;try{localStorage.gcTable=tableOpen?"1":"0"}catch{}LP.sheet.className="ltable "+(tableOpen?"open":"shut");this.setAttribute("aria-expanded",tableOpen)}},h("b",null,t("lt_h")),LP.tableN),LP.table)));
+    h("aside.lright",null,LP.panel,h("section.lroute",null,h("h3",null,t("ll_route"),LP.count),h("div.lprog",null,LP.bar),LP.scroll=h("div.lscroll",null,h("div.llist",null,LP.list),LP.drops)))));
   liveUpdate(true);requestAnimationFrame(()=>{if(LP===mineLP)liveUpdate()});
   return page;
 }

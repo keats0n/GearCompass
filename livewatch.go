@@ -109,6 +109,11 @@ func (a *App) watchStrip() {
 				a.hist.save()
 				a.notify("runs")
 			}
+		case 6:
+			if a.hist.addRolls(s.texts[6]) {
+				a.hist.save()
+				a.notify("runs")
+			}
 		case 3:
 			a.live.loot = nil
 			for _, x := range strings.Split(s.texts[3], ",") {

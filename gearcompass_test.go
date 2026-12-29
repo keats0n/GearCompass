@@ -313,3 +313,65 @@ func TestFarm(t *testing.T) {
 		t.Errorf("%+v", v.Ways[0])
 	}
 }
+
+func TestRegion(t *testing.T) {
+	wow := t.TempDir()
+	if r := region(wow) + region(""); r != "" {
+		t.Error(r)
+	}
+	os.MkdirAll(filepath.Join(wow, "WTF"), 0o755)
+	os.WriteFile(filepath.Join(wow, "WTF", "Config.wtf"), []byte("SET locale \"enUS\"\r\nSET portalX \"US\"\r\nSET portal \"EU\"\r\nSET x \"1\"\r\n"), 0o644)
+	if r := region(wow); r != "eu" {
+		t.Error(r)
+	}
+}
+
+// The head of Rend Blackhand is in the game under two numbers; the list shows it once, with a picture.
+func TestOneEach(t *testing.T) {
+	d, err := loadDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range d.l.Instances {
+		for _, b := range d.instView(nil, nil, i, true).Bosses {
+			seen := map[string]int{}
+			for _, x := range b.Items {
+				if x.Kind == "quest" || x.Kind == "other" {
+					seen[x.Name.En]++
+				}
+				if seen[x.Name.En] > 1 {
+					t.Error(i.Name, b.Name.En, x.Name.En)
+				}
+				if x.Name.En == "Head of Rend Blackhand" && (x.ID != 12630 || len(x.Also) != 1 || x.Also[0] != 227911 || x.Chance != 10) {
+					t.Error(x)
+				}
+			}
+		}
+	}
+	for id, want := range map[int]string{12630: "inv_misc_head_orc_01", 227911: "inv_misc_head_orc_01", 285808: "inv_misc_eye_02", 262889: "inv_misc_note_02", 12590: "inv_sword_40"} {
+		if n := d.iconName(id); n != want && (id != 12590 || n == "") {
+			t.Error(id, n)
+		}
+	}
+	none, all := 0, 0
+	for k := range d.l.Items {
+		if all++; d.iconName(atoi(k)) == "" {
+			none++
+		}
+	}
+	if none > all/50 {
+		t.Errorf("%d of %d without a picture", none, all)
+	}
+}
+
+func TestQuestIcons(t *testing.T) {
+	d, err := loadDB(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int]string{12630: "inv_misc_head_orc_01", 18422: "inv_misc_head_dragon_01", 262890: "inv_misc_note_02", 262889: "inv_misc_note_02", 12590: "inv_weapon_shortblade_25", 99999999: ""} {
+		if got := d.iconName(id); got != want {
+			t.Errorf("%d: %q, want %q", id, got, want)
+		}
+	}
+}

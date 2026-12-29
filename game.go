@@ -682,3 +682,20 @@ func sortedKeys[V any](m map[int]V) []int {
 	sort.Ints(l)
 	return l
 }
+
+var portal = regexp.MustCompile(`(?mi)^\s*SET\s+portal\s+"(\w+)"`)
+
+// region says where the player plays, "eu" or "us", as the game has written it down; the armory asks for it.
+func region(wow string) string {
+	if wow == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(wow, "WTF", "Config.wtf"))
+	if err != nil {
+		return ""
+	}
+	if m := portal.FindSubmatch(b); m != nil {
+		return strings.ToLower(string(m[1]))
+	}
+	return ""
+}
