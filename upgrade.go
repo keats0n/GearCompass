@@ -783,6 +783,7 @@ func (d *DB) character(r *Rater, look map[int]gMat) []SlotView {
 	if r == nil {
 		return out
 	}
+	worth := r.per / 2      // less than half a point is not worth a word
 	better := map[int]int{} // slot -> item
 	val := map[int]float64{}
 	for _, sl := range [][]int{{1}, {2}, {3}, {15}, {5}, {9}, {10}, {6}, {7}, {8}, {11, 12}, {13, 14}, {18}} {
@@ -802,12 +803,12 @@ func (d *DB) character(r *Rater, look map[int]gMat) []SlotView {
 		order := append([]int(nil), sl...)
 		sort.SliceStable(order, func(a, b int) bool { return r.slot[order[a]] < r.slot[order[b]] })
 		for i, id := range fresh {
-			if x := r.val(id).main - r.slot[order[i]]; x > 0.01 {
+			if x := r.val(id).main - r.slot[order[i]]; x >= worth {
 				better[order[i]], val[order[i]] = id, x
 			}
 		}
 	}
-	if x := r.hOwned.v - r.hands.v; x > 0.01 {
+	if x := r.hOwned.v - r.hands.v; x >= worth {
 		if r.hOwned.main != r.hands.main && r.hOwned.main != 0 {
 			better[16], val[16] = r.hOwned.main, x
 			x = 0

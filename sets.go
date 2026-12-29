@@ -258,6 +258,36 @@ type SlotUp struct {
 	At    int    `json:"at"` // slot of the character window; rings, trinkets and weapons under their first one
 	State string `json:"state"`
 	Way   *Way   `json:"way"`
+	Bis   bool   `json:"bis,omitempty"` // a pick of the BiS list
+}
+
+func (d *DB) slotUp(c *Char, li LootItem) (SlotUp, bool) {
+	v := d.view(c, li.ID)
+	if len(v.Ways) == 0 || v.Ways[0].Block != "" {
+		return SlotUp{}, false
+	}
+	w := v.Ways[0]
+	w.Quests, w.Mats, w.Pats, w.Train = nil, nil, nil, nil
+	return SlotUp{LootItem: li, At: equipSlot(li.Slot), State: v.State, Way: &w}, true
+}
+
+// bisUps are the picks of the BiS list that the character does not have and that improve on what it wears.
+func (d *DB) bisUps(c *Char, r *Rater, build string, phase int) ([]SlotUp, bool) {
+	out := []SlotUp{}
+	slots, n := d.bis(c, r, c.Class, build, phase)
+	for _, s := range slots {
+		for _, x := range s.Items {
+			if !x.Pick || x.State == "owned" || x.Gain == nil || x.Gain.Beaten != 0 {
+				continue
+			}
+			if u, ok := d.slotUp(c, x.LootItem); ok {
+				u.Bis = true
+				out = append(out, u)
+			}
+		}
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].Gain.V > out[b].Gain.V })
+	return out, n > 0
 }
 
 func equipSlot(inv int) int {
@@ -295,14 +325,12 @@ func (d *DB) slotUps(c *Char, r *Rater, slot int) []SlotUp {
 		if slot == 0 && have[at] > 0 {
 			continue
 		}
-		v := d.view(c, li.ID)
-		if len(v.Ways) == 0 || v.Ways[0].Block != "" {
+		u, ok := d.slotUp(c, li)
+		if !ok {
 			continue
 		}
-		w := v.Ways[0]
-		w.Quests, w.Mats, w.Pats, w.Train = nil, nil, nil, nil
 		have[at]++
-		out = append(out, SlotUp{li, at, v.State, &w})
+		out = append(out, u)
 		if len(out) == 25 {
 			break
 		}

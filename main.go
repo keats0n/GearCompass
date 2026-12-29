@@ -580,9 +580,31 @@ func (a *App) routes(port string) http.Handler {
 			all = append(all, map[string]any{"id": x.ID, "name": nm(x.N, x.De), "tree": x.Tree})
 		}
 		slot := atoi(r.URL.Query().Get("slot"))
+		phase := min(1, max(0, atoi(r.URL.Query().Get("phase"))))
+		picks := map[int]bool{}
+		var ups []SlotUp
+		byList := false // the lists are made for level 60
+		if c.Level >= 60 && lo.r != nil {
+			if slot == 0 {
+				ups, byList = a.db.bisUps(c, lo.r, lo.b.ID, phase)
+			} else {
+				l, _ := a.db.bis(c, lo.r, c.Class, lo.b.ID, phase)
+				for _, s := range l {
+					for _, x := range s.Items {
+						picks[x.ID] = picks[x.ID] || x.Pick
+					}
+				}
+			}
+		}
+		if !byList {
+			ups = a.db.slotUps(c, lo.r, slot)
+			for i := range ups {
+				ups[i].Bis = picks[ups[i].ID]
+			}
+		}
 		main, _ := a.db.specs(c, [2]string{})
 		return map[string]any{"gear": c.HasGear, "tree": c.Tree, "points": c.Points, "builds": all, "chosen": a.cfg.Specs[c.Key], "main": nm(main[0].N, main[0].De),
-			"low": c.Level < 60, "bank": len(c.Bank), "asked": c.HasSets, "unit": unit(lo), "slots": a.db.character(lo.r, c.Look), "slot": slot, "ups": a.db.slotUps(c, lo.r, slot)}
+			"low": c.Level < 60, "bank": len(c.Bank), "asked": c.HasSets, "unit": unit(lo), "slots": a.db.character(lo.r, c.Look), "slot": slot, "ups": ups, "bylist": byList}
 	})
 	get("/api/live", func(r *http.Request) any {
 		v := a.live.view(time.Now())

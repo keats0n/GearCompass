@@ -48,6 +48,9 @@ func (d *DB) bis(c *Char, r *Rater, class int, build string, phase int) (out []B
 				if best {
 					id = -id
 				}
+				if t := d.twin[id]; t != 0 {
+					id = t
+				}
 				if d.g.Items[strconv.Itoa(id)] == nil {
 					continue
 				}

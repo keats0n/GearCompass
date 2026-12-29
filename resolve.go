@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -638,6 +639,9 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 				w.Block = "questdone"
 			}
 		}
+		if n := d.gone[id]; n != nil && w.Block == "" {
+			w.Block, w.Closed = "closed", n
+		}
 		if n := len(w.Quests); n > 0 && len(w.Quests[n-1].Start) > 0 {
 			w.Place = w.Quests[n-1].Start[0].Place
 		}
@@ -663,6 +667,17 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 			}
 			w.Reqs = append(w.Reqs, r)
 			if f := d.factions[v.faction]; f != nil && f.Side != 0 && c != nil && c.Side != 0 && f.Side != c.Side {
+				w.Block = "faction"
+			}
+		}
+		if d.noSeller(v) && w.Block == "" {
+			w.Block, w.Closed = "closed", &Name{}
+		}
+		if p := d.l.Pvp[strconv.Itoa(item)]; p != nil {
+			if p.Rank > 0 {
+				w.Reqs = append(w.Reqs, Req{K: "pvp", N: p.Rank, S: "unknown"})
+			}
+			if c != nil && p.Side != 0 && c.Side != 0 && p.Side != c.Side {
 				w.Block = "faction"
 			}
 		}
@@ -736,6 +751,9 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 		} else if w.Learned == "yes" {
 			w.Reqs = append(w.Reqs, Req{K: "recipe", S: "ok", ID: sp})
 		}
+		if n := d.craftGone[sp]; n != nil && w.Learned != "yes" {
+			w.Block, w.Closed = "closed", n
+		}
 		out = append(out, w)
 	}
 	// drops
@@ -786,7 +804,7 @@ func (d *DB) ways(c *Char, item int, bind int, depth int) []Way {
 		}
 	}
 	k := strconv.Itoa(item)
-	if depth == 0 && bind != 1 && bind != 4 && len(out) > 0 && (d.g.Items[k] != nil || d.g.Ritems[k] != nil || d.g.Materials[k] != nil) {
+	if depth == 0 && bind != 1 && bind != 4 && slices.ContainsFunc(out, func(w Way) bool { return w.Block != "closed" }) && (d.g.Items[k] != nil || d.g.Ritems[k] != nil || d.g.Materials[k] != nil) {
 		w := Way{T: "trade", Reqs: []Req{}}
 		if bind != 2 {
 			w.Kind = "maybe" // the data does not say whether it can be traded
@@ -914,6 +932,9 @@ func (w *Way) rate(c *Char) {
 	}
 	if w.Dungeon != nil && w.Dungeon.Raid {
 		s += 14
+		if w.T == "drop" && w.Dungeon.Boss == nil && w.Chance == 0 { // any creature on the way to the bosses: buying it is easier
+			s += 10
+		}
 	}
 	if w.Block != "" {
 		s += 1000

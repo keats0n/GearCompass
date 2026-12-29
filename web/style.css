@@ -759,3 +759,4 @@ button.lthead{border-radius:6px;cursor:pointer}button.lthead:hover{background:va
 @media(max-width:1000px){.lgrid,.solo .lgrid{grid-template-areas:"map" "right" "table";grid-template-rows:none}.ltable{max-height:none}}
 .lst2 .gain,div.pick .gain{font-size:16px}.lst2 .gain small,div.pick .gain small{font-size:14px}
 .lst2 .gain small{display:block}.forgear+.trips{margin-top:26px}
+h2.sec.more>.seg{order:3;font:400 16px var(--sans)}h2.sec.more>.seg~.linkish{order:4}h2.sec.more{flex-wrap:wrap}h2.sec.more::after{min-width:30px}

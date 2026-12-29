@@ -181,6 +181,7 @@ function filterBar(kinds,orders,order,setOrder){
 }
 
 let loads=0;
+try{bisAsk.phase=localStorage.gcPhase==="1"?1:0}catch{} // before raids or with them, the same on every page
 const loOf=c=>{try{return JSON.parse(localStorage.gcLo||"{}")[c]||""}catch{return""}};
 async function load(){
   const my=++loads,c=S?S.char:"",n=await api("state?char="+encodeURIComponent(c)+"&lo="+encodeURIComponent(lo));
@@ -216,7 +217,7 @@ async function fetchView(){
   }
   if(view==="quest"){const r=await api(`quest?id=${questAt.id}&goal=${questAt.goal||0}&${cq()}`);if(late())return;quest=r}
   if(view==="live")await liveFetch(late);
-  if(view==="character"){const r=await api(`character?slot=${gearAt}&${cq()}`);if(late())return;chr=r}
+  if(view==="character"){const r=await api(`character?slot=${gearAt}&phase=${bisAsk.phase}&${cq()}`);if(late())return;chr=r}
   if(view==="bis"){const r=await api(`bis?class=${bisAsk.cls||""}&build=${bisAsk.build}&phase=${bisAsk.phase}&${cq()}`);if(late())return;bis=r}
 }
 /* where you came from: every page keeps its place, the back button of the mouse and Alt+Left work too */
@@ -331,6 +332,8 @@ function line(w,bare){
   if(w.t==="drop"){if(w.kind==="world")a=t("world");if(w.kind==="trash")a=t("trash");if(w.kind==="shared")a=t("shared")}
   if(w.reals)a+=", "+t("realsS",{n:w.reals});
   if((w.reqs||[]).some(r=>r.k==="recipe"&&r.s==="miss"))a+=", "+t("r_miss");
+  const rank=w.t==="vendor"&&(w.reqs||[]).find(r=>r.k==="pvp");
+  if(rank)a+=", "+t("pvprank",{n:rank.n});
   return a+(at&&at!==a?", "+at:"")+(w.chance?` (${pc(w.chance)})`:"");
 }
 function page(){
@@ -407,7 +410,7 @@ function item(i){
   let head,lead="";
   if(i.state==="owned")head=t("ownedS");
   else if(i.state==="unknown"||i.how&&!best){head=i.mat?t(i.how?"how_"+i.how:"how_none"):t("unknownS");lead=t(i.mat?i.how==="enchant"?"how_enchantL":"how_L":"unknownL")}
-  else if(i.state==="closed")head=t("closedS",{x:N(best.closed)});
+  else if(i.state==="closed")head=best.closed&&N(best.closed)?t("closedS",{x:N(best.closed)}):t("closedN");
   else if(i.state==="blocked")head=t("blockedS");
   else if(!real())head=t("nochar");
   else if(need===0&&toDo(best)>1)head=t("questsleft",{n:toDo(best)});
@@ -851,7 +854,7 @@ function dungeon(){
 const gainTag=(x,u)=>h("span.gain",{title:x.off?t("lo_for")+": "+N(x.off):null},x.gain&&!x.beaten?["+"+nf(x.gain.v,1)," ",h("small",null,unit(u))]:"");
 function loot(x,u,from,note){
   return h("li.loot",{class:(x.beaten||u===null?"dim ":"")+(listed(x.id)?"on ":"")+"g"+x.q},
-    named(x,[x.goal?h("span.flag",null,t("i_isgoal")):null,h("small",null,from?h("span",null,from,", "):null,[t("slot")[x.slot],x.beaten?t("i_beaten",{x:N(x.beaten)}):x.gain?(x.over?t("i_over",{x:N(x.over)}):t("i_empty")):"",x.token?t("i_token"):"",x.gain&&x.gain.extra?t("i_extra"):""].filter(Boolean).join(", ")),note]),
+    named(x,[x.bis&&gearAt?h("span.flag",{title:t("c_bistip")},"BiS"):null,x.goal?h("span.flag",null,t("i_isgoal")):null,h("small",null,from?h("span",null,from,", "):null,[t("slot")[x.slot],x.beaten?t("i_beaten",{x:N(x.beaten)}):x.gain?(x.over?t("i_over",{x:N(x.over)}):t("i_empty")):"",x.token?t("i_token"):"",x.gain&&x.gain.extra?t("i_extra"):""].filter(Boolean).join(", ")),note]),
     gainTag(x,u),
     h("span.ch",null,x.chance?pc(x.chance):""),
     plus(x.id,listed(x.id),N(x.name)));
@@ -875,6 +878,7 @@ function quickPage(){
 }
 
 /* ---------------------------------------------------------------- best in slot */
+const phaseSeg=then=>h("div.seg",{role:"group","aria-label":t("b_phase")},[0,1].map(p=>h("button",{"aria-pressed":bisAsk.phase===p,onclick(){bisAsk.phase=p;try{localStorage.gcPhase=p}catch{}then()}},t("b_p"+p))));
 function bisPage(){
   const b=bis,cls=b.all.find(x=>x.class===b.class),sl=b.slots.filter(s=>!F.slots.length||F.slots.includes(s.slot==="offhand"?"weapon":s.slot));
   const ask=v=>{Object.assign(bisAsk,v);go("bis")};
@@ -882,7 +886,7 @@ function bisPage(){
   const got=b.slots.reduce((n,s)=>n+s.items.filter(i=>i.pick&&i.state==="owned").length,0),all=b.slots.reduce((n,s)=>n+s.items.filter(i=>i.pick).length,0);
   const how=x=>x.state==="owned"?h("span.have",null,t("have_it")):x.way?(x.way.block?t("b_"+x.way.block):line(x.way)):t("g_unknown");
   return [hero("arcane",h("div.who",null,crest(b.class,"m"),h("div",null,h("h1",null,t("bis")),h("p.sub",null,t("b_sub")))),
-      h("div.seg",{role:"group","aria-label":t("b_phase")},[0,1].map(p=>h("button",{"aria-pressed":bisAsk.phase===p,onclick(){ask({phase:p})}},t("b_p"+p))))),
+      phaseSeg(()=>go("bis"))),
     h("div.bar",null,pickList(t("b_class"),b.all.map(x=>[x.class,t("cls")[x.class]]),b.class,v=>ask({cls:+v,build:""})),pickList(t("c_spec"),cls.builds.map(x=>[x.id,N(x.name)]),b.build,v=>ask({cls:b.class,build:v})),slotBar(),
       F.slots.length?h("button.btn",{onclick(){setF({slots:[]})}},t("f_clear")):null),
     b.mine?h("div.bisline",null,meter(got,all,t("b_have",{a:got,n:all}),"xp"),want.length?h("button.btn.prime",{onclick(){change("add",want)}},t(want.length===1?"b_goal1":"b_goal",{n:want.length})):null):null,
@@ -899,7 +903,8 @@ const slotOf=n=>n===12?11:n===14?13:n; // two rings share one list
 const picIco=(n,g,size)=>{const e=h("span.ico",{class:size||""},glyph(g));if(n)e.append(h("img",{src:"/pic/"+n,alt:"",onload(){this.classList.add("in")},onerror(){this.remove()}}));return e};
 async function pickLo(k){lo=k;gearAt=0;try{localStorage.gcLo=JSON.stringify({...JSON.parse(localStorage.gcLo||"{}"),[S.char]:k})}catch{}
   const m=$(".main").scrollTop;await load();$(".main").scrollTop=m}
-async function pickSlot(n){gearAt=gearAt===n?0:n;const m=$(".main").scrollTop;await fetchView();draw();$(".main").scrollTop=m}
+async function again(){const m=$(".main").scrollTop;await fetchView();draw();$(".main").scrollTop=m}
+function pickSlot(n){gearAt=gearAt===n?0:n;return again()}
 function gearSlot(n){
   const x=chr.slots.find(y=>y.slot===n),k=slotOf(n),plain=n===4||n===19,g=SLOTG[n],name=t("eq")[n];
   const pic=x.id?(x.pic?picIco(x.pic,g,"q"+x.q):ico(x.id,x.q,g)):h("span.ico.none",null,glyph(g));
@@ -918,20 +923,21 @@ function character(){
   const two=chr.chosen||["",""],save=(n,v)=>{const x=[...two];x[n]=v;return api("settings",{char:S.char,specs:x})};
   const talents=chr.tree?t("c_auto",{x:N(chr.main)}):t("c_noauto",{x:N(chr.main)});
   const rate=cur.set?opts(t("c_noauto",{x:N(cur.guess)}),cur.auto?"":cur.spec,v=>api("settings",{char:S.char,set:N(cur.name),spec:v}),t("c_rate")):cur.key==="2"?opts(t("c_none"),two[1],v=>save(1,v),t("c_rate")):opts(talents,two[0],v=>save(0,v),t("c_rate"));
-  const better=l.filter(x=>x.better),il=l.filter(x=>x.il&&x.slot!==4&&x.slot!==19),avg=il.length?il.reduce((n,x)=>n+x.il,0)/il.length:0;
+  const il=l.filter(x=>x.il&&x.slot!==4&&x.slot!==19),avg=il.length?il.reduce((n,x)=>n+x.il,0)/il.length:0;
   const who=cur.set?N(cur.name):cur.key==="2"?N(cur.name):t("lo_worn");
   return [hero(c.faction==="Horde"?"camp":"keep",h("div.who",null,crest(c.class,"m"),h("div",null,h("h1",null,c.name),h("p.sub",null,`${[t("cls")[c.class],t("lv",{x:c.level}),c.realm].filter(Boolean).join(", ")}. ${stand(c)}`)))),
     chr.gear?null:h("p.notice",{class:"gap"},t("nogear")),
     h("div.gearwin",{class:c.faction==="Horde"?"horde":""},h("div.doll",null,
       h("div.col",null,[1,2,3,15,5,4,19,9].map(gearSlot)),
       h("div.mid",null,h("h2",null,who),avg?h("p.avg",null,t("c_avg",{n:nf(avg,0)})):null,h("div.rays",null,crest(c.class,"l")),
-        h("p",null,better.length?t(better.length===1?"c_better1":"c_better",{n:better.length}):t(cur.on?"c_best":"c_bestset")),h("label",null,h("span",null,t(cur.set?"c_rateset":"c_rate")),rate),
+        h("label",null,h("span",null,t(cur.set?"c_rateset":"c_rate")),rate),
         cur.set&&!cur.auto&&cur.guess&&N(cur.guess)!==N(cur.spn)?h("p.byhand",null,t("c_hand",{x:N(cur.guess)})," ",h("button.linkish",{async onclick(){await api("settings",{char:S.char,set:N(cur.name),spec:""});await load()}},t("c_handoff"))):null,
         sets?null:h("label",null,h("span",null,t("c_second")),opts(t("c_none"),two[1],v=>save(1,v),t("c_second")))),
       h("div.col.r",null,[10,6,7,8,11,12,13,14].map(gearSlot)),h("div.arms",null,[16,17,18].map(gearSlot))),setList()),
     h("p.foot",null,t("c_live")),
-    h("h2.sec.more",null,h("span",null,gearAt?t("c_ups",{x:t("eq1")[gearAt]||t("eq")[gearAt]}):t("c_upsall")),gearAt?h("button.linkish",{onclick(){pickSlot(gearAt)}},t("f_all")):h("button.linkish",{onclick(){go("dungeons","@all")}},t("c_where"))),
-    chr.ups.length?h("div.panel",null,h("ul",null,chr.ups.map(x=>loot(x,chr.unit,null,h("small",null,h("span.src",null,t("t_"+x.way.t)),x.way.t==="trade"?"":line(x.way),x.state==="missing"&&!(x.way.reqs||[]).some(r=>r.k==="recipe"&&r.s==="miss")?[", ",h("span.st.miss",null,t("gs_missing"))]:x.state==="unsure"?[", ",h("span.st.note",null,t("gs_unsure"))]:null))))):h("p.lead",null,t("c_noups")),
+    h("h2.sec.more",null,h("span",null,gearAt?t("c_ups",{x:t("eq1")[gearAt]||t("eq")[gearAt]}):t(chr.bylist?"c_upsbis":"c_upsall")),gearAt?h("button.linkish",{onclick(){pickSlot(gearAt)}},t("f_all")):chr.bylist?[phaseSeg(again),h("button.linkish",{onclick(){Object.assign(bisAsk,{cls:c.class,build:cur.spec});go("bis")}},t("c_tobis"))]:h("button.linkish",{onclick(){go("dungeons","@all")}},t("c_where"))),
+    chr.ups.length?h("div.panel",null,h("ul",null,chr.ups.map(x=>loot(x,chr.unit,null,h("small",null,h("span.src",null,t("t_"+x.way.t)),x.way.t==="trade"?"":line(x.way),x.state==="missing"&&!(x.way.reqs||[]).some(r=>r.k==="recipe"&&r.s==="miss")?[", ",h("span.st.miss",null,t("gs_missing"))]:x.state==="unsure"?[", ",h("span.st.note",null,t("gs_unsure"))]:null))))):h("p.lead",null,t(chr.bylist?"c_nobis":"c_noups")),
+    chr.bylist?h("p.foot",null,t("c_bisfoot")):null,
     h("h2.sec",null,t("c_prof")),c.skills.length?h("div.profs",null,c.skills.map(p=>meter(p.n,300,`${N(p.name)} ${p.n} / 300`,"skill"))):h("p.lead",null,t("skill_none")),
     h("p.foot",null,t(chr.low?"rate_low":"rate_max")+(chr.bank?"":" "+t("c_nobank")))];
 }

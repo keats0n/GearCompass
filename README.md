@@ -52,6 +52,10 @@ Betrittst du einen Dungeon oder Raid, öffnet sich die Seite von selbst, und bei
 
 Es gibt keine offizielle Liste von Blizzard. Die App fasst Wowhead, wowtbc.gg und WoWSims zusammen: Oben steht, was die meisten Quellen empfehlen.
 
+Die Charakterseite zeigt aus derselben Liste, was dir noch fehlt und dich verbessert. Pre-Raid oder Raid stellst du auf beiden Seiten zusammen um.
+
+Was es in Forever noch nicht gibt, empfiehlt die App nicht: Loot aus Raids, die nicht offen sind, von den alten Weltbossen und aus den Quests und Rezepten dazu. Sobald etwas davon in den Daten auftaucht, ist es von selbst wieder da.
+
 ## Grenzen
 
 - Die Bewertung ist eine Schätzung: Hitcap, Setboni, Verzauberungen und viele Spezialeffekte zählen nicht mit. Unter Stufe 60 sind die Gewichte Faustregeln.
@@ -78,6 +82,8 @@ Every dungeon shows how many upgrades a run drops for you on average, or the cha
 In every dungeon and raid the addon notes when each boss went down, what dropped (green or better) and who got it. The history is under “Dungeons”, “Runs & loot”. It stays on your PC, and you can delete any run there.
 
 The live page shows the map of the dungeon you are in, with route, bosses, position and possible loot. It opens by itself when you enter a dungeon or raid and goes back to the page before when you leave; the settings can turn that off, or open it as a popout, a window of its own for your second screen. So that everything arrives at once, the addon draws a line along the upper edge of the game while you are inside: one pixel high, 384 wide and nearly black. The app reads that corner of the screen; it reads no memory and sends nothing to the game, and the settings can turn it off. Without it the app follows the combat log, which WoW writes in chunks and with a delay. WoW does not tell addons where exactly you stand inside a dungeon. Exact spots come from the log only, so after fights and spells. The arrow is there only while such a spot is right. When you walk on, a dot stays behind and a circle shows how far you can have come since. To get new spots sooner the addon has WoW write its log every ten seconds, provided the addon turned the log on itself; each time this adds a header line to the log. Maps and dungeon pictures come from your own game files.
+
+The character page shows the picks of the BiS list you are still missing. The app does not recommend what Forever does not have yet: loot from raids that are not open, from the old world bosses, and from the quests and recipes that go with them. It comes back by itself once it shows up in the data.
 
 The app looks for new versions every hour; one click replaces app and addon. Item data updates by itself.
 

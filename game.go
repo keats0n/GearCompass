@@ -498,7 +498,10 @@ func (w *Way) short(de bool) string {
 		return b
 	}
 	if w.Block == "closed" {
-		return p("Raid noch nicht geöffnet: ", "Raid not open yet: ") + n(*w.Closed)
+		if w.Closed == nil || w.Closed.En == "" {
+			return p("In Forever bisher nicht aufgetaucht", "Not seen in Forever so far")
+		}
+		return p("Noch nicht offen: ", "Not open yet: ") + n(*w.Closed)
 	} else if w.Block != "" {
 		return p("Für diesen Charakter nicht zu bekommen", "Out of reach for this character")
 	}

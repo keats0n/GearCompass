@@ -224,6 +224,7 @@ type fFaction struct {
 	Side    int     `json:"side"`
 	Rewards [][]int `json:"rewards"`
 	Vendors []int   `json:"vendors"`
+	Header  any     `json:"header"`
 }
 type fRepQuest struct {
 	Reputation [][]int `json:"reputation"`
@@ -309,34 +310,39 @@ type recipe struct {
 	mats                     [][]int
 }
 type DB struct {
-	g        *gearFile
-	l        *lootFile
-	q        *questFile
-	f        *factionFile
-	p        *profFile
-	de       *deFile
-	farm     *farmFile
-	areas    map[int]int // map of the game -> zone
-	zoneName map[int]Name
-	drops    map[int][]drop
-	rewards  map[int][]int // item -> quests
-	choice   map[[2]int]bool
-	vendors  map[int][]vendorRef
-	recipes  map[int]*recipe
-	crafted  map[int][]int // item -> spells
-	npcInst  map[int]instRef
-	objInst  map[int]instRef
-	factions map[int]*fFaction
-	repq     map[int][][2]int // faction -> quest, amount
-	search   []searchEntry
-	goods    []searchEntry // materials and recipes
-	maps     map[int]Name
-	Date     time.Time
-	bossLoot map[instRef][]bossItem
-	t05quest map[int]bool
-	questsIn map[int][]int      // instance map -> quests with rewards
-	after    map[int][]int      // quest -> quests it opens up
-	miss     map[nameKey]string // collects names without a German one while a view is made
+	g         *gearFile
+	l         *lootFile
+	q         *questFile
+	f         *factionFile
+	p         *profFile
+	de        *deFile
+	farm      *farmFile
+	areas     map[int]int // map of the game -> zone
+	zoneName  map[int]Name
+	drops     map[int][]drop
+	rewards   map[int][]int // item -> quests
+	choice    map[[2]int]bool
+	vendors   map[int][]vendorRef
+	recipes   map[int]*recipe
+	crafted   map[int][]int // item -> spells
+	npcInst   map[int]instRef
+	objInst   map[int]instRef
+	factions  map[int]*fFaction
+	repq      map[int][][2]int // faction -> quest, amount
+	search    []searchEntry
+	goods     []searchEntry // materials and recipes
+	maps      map[int]Name
+	Date      time.Time
+	bossLoot  map[instRef][]bossItem
+	t05quest  map[int]bool
+	gone      map[int]*Name // quests, items and recipes that Forever does not have yet, with the raid they belong to
+	itemGone  map[int]*Name
+	craftGone map[int]*Name
+	twin      map[int]int // old item -> the one of the same name that took its place
+	wanted    map[string]bool
+	questsIn  map[int][]int      // instance map -> quests with rewards
+	after     map[int][]int      // quest -> quests it opens up
+	miss      map[nameKey]string // collects names without a German one while a view is made
 }
 type bossItem struct {
 	id     int
@@ -578,6 +584,12 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 	for k, z := range d.g.Zones {
 		zones[atoi(k)] = z
 	}
+	// a vendor in the capital of one side that the data does not call neutral or anything else belongs to that side
+	for _, n := range d.g.Npcs {
+		if n.F == "" {
+			n.F = map[int]string{1519: "A", 1537: "A", 1657: "A", 2918: "A", 1637: "H", 1638: "H", 1497: "H", 2917: "H"}[n.Z]
+		}
+	}
 	taken := map[int]bool{}
 	for _, k := range sortedKeys(zones) {
 		if z := zones[k]; z.M != 0 && !taken[z.M] && !inst[z.N] && k != 9 { // 9: Northshire Valley, a part of Elwynn Forest
@@ -673,6 +685,9 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 					conf = "token"
 				}
 				x := d.dropBy(s.T == "obj", s.ID, s.P, conf)
+				if s.T == "drop" {
+					d.notYet(&x, d.g.Npcs[strconv.Itoa(s.ID)])
+				}
 				if conf == "token" && x.inst != nil && x.boss >= 0 {
 					k := instRef{x.inst, x.boss}
 					d.bossLoot[k] = append(d.bossLoot[k], bossItem{it, 0, true})
@@ -681,7 +696,9 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 			case "cont":
 				d.drops[it] = append(d.drops[it], drop{kind: "cont", id: s.ID, name: nm(s.N, s.De), conf: "classic", boss: -1})
 			case "world":
-				d.drops[it] = append(d.drops[it], drop{kind: "world", lo: s.Lo, hi: s.Hi, conf: "classic", boss: -1})
+				x := drop{kind: "world", lo: s.Lo, hi: s.Hi, conf: "classic", boss: -1}
+				d.notYet(&x, nil)
+				d.drops[it] = append(d.drops[it], x)
 			case "vendor":
 				d.addVendor(it, vendorRef{npc: s.ID})
 			case "quest":
@@ -842,6 +859,7 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 		sort.Ints(l)
 	}
 	d.joinFarm()
+	d.joinShut()
 	for k, m := range d.g.Materials {
 		if d.g.Items[k] == nil && m.N != "" {
 			d.goods = append(d.goods, searchEntry{atoi(k), fold(m.N + "\n" + m.De)})
@@ -854,7 +872,9 @@ func buildDB(raw map[string][]byte) (*DB, error) {
 	}
 	sort.Slice(d.goods, func(a, b int) bool { return d.goods[a].id < d.goods[b].id })
 	for k, i := range d.g.Items {
-		d.search = append(d.search, searchEntry{atoi(k), fold(i.N + "\n" + i.De)})
+		if d.twin[atoi(k)] == 0 {
+			d.search = append(d.search, searchEntry{atoi(k), fold(i.N + "\n" + i.De)})
+		}
 	}
 	sort.Slice(d.search, func(a, b int) bool { return d.search[a].id < d.search[b].id })
 	if len(d.g.Classes) < 9 || len(d.g.Items) < 5000 || len(d.q.Quests) < 2000 || len(d.l.Instances) < 20 {
