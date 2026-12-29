@@ -453,6 +453,7 @@ type LootItem struct {
 	Beaten *Name   `json:"beaten,omitempty"`
 	Low    bool    `json:"low,omitempty"`  // below the armor the class can wear
 	Kind   string  `json:"kind,omitempty"` // what is no gear: mat, recipe, quest, other
+	N      int     `json:"n,omitempty"`    // how many
 }
 type LootBoss struct {
 	Name   Name       `json:"name"`

@@ -2,7 +2,7 @@
 ## Title: GearCompass
 ## Notes: Item lists and upgrades per dungeon. Works with the companion app on your PC.
 ## Notes-deDE: Itemlisten und Upgrades je Dungeon. Arbeitet mit der Begleit-App am PC zusammen.
-## Version: 1.4.0
+## Version: 1.5.1
 ## SavedVariables: GearCompassDB
 ## IconTexture: Interface\AddOns\GearCompass\media\logo
 ## AddonCompartmentFunc: GearCompass_OnCompartmentClick

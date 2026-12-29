@@ -48,6 +48,15 @@ Betrittst du einen Dungeon oder Raid, öffnet sich die Seite von selbst, und bei
 - Zieht ihr einen Boss an einer anderen Stelle als eingezeichnet, merkt sich die App den Platz.
 - Karten und Dungeonbilder kommen aus deinen eigenen Spieldateien, die App liest sie nur.
 
+## Quests
+
+Unter „Quests“ stehen alle Quests aus Forever. Du suchst nach Quest, NPC, Item, ID oder Wowhead-Link, auf Deutsch und Englisch, und filterst nach Gebiet, Art, Stufe und Belohnung. Zu jedem Gebiet gibt es eine Karte mit den Questgebern: gelb kannst du annehmen, blau ist wiederholbar, grau geht noch nicht, und für Quests in deinem Log siehst du Ziele und Abgabe.
+
+- Jede Quest zeigt Auftrag, NPCs, Fundorte mit Dropchance, Voraussetzungen, Belohnungen samt Ruf und die Questreihe mit allem, was danach kommt.
+- NPCs und Objekte haben eigene Seiten mit Karte, Quests, Loot und Verkaufsware. Bei Items steht, für welche Quests du sie brauchst.
+- Was du schon erledigt hast und was im Log ist, weiß die App vom Addon. Der Stand ist der vom letzten `/reload` oder Ausloggen.
+- Fehlen den Daten der Auftrag, ein Name oder ein Ort, holt die App das von Wowhead, sobald du die Seite öffnest, und merkt es sich.
+
 ## BiS-Listen
 
 Es gibt keine offizielle Liste von Blizzard. Die App fasst Wowhead, wowtbc.gg und WoWSims zusammen: Oben steht, was die meisten Quellen empfehlen.
@@ -82,6 +91,8 @@ Every dungeon shows how many upgrades a run drops for you on average, or the cha
 In every dungeon and raid the addon notes when each boss went down, what dropped (green or better) and who got it. The history is under “Dungeons”, “Runs & loot”. It stays on your PC, and you can delete any run there.
 
 The live page shows the map of the dungeon you are in, with route, bosses, position and possible loot. It opens by itself when you enter a dungeon or raid and goes back to the page before when you leave; the settings can turn that off, or open it as a popout, a window of its own for your second screen. So that everything arrives at once, the addon draws a line along the upper edge of the game while you are inside: one pixel high, 384 wide and nearly black. The app reads that corner of the screen; it reads no memory and sends nothing to the game, and the settings can turn it off. Without it the app follows the combat log, which WoW writes in chunks and with a delay. WoW does not tell addons where exactly you stand inside a dungeon. Exact spots come from the log only, so after fights and spells. The arrow is there only while such a spot is right. When you walk on, a dot stays behind and a circle shows how far you can have come since. To get new spots sooner the addon has WoW write its log every ten seconds, provided the addon turned the log on itself; each time this adds a header line to the log. Maps and dungeon pictures come from your own game files.
+
+“Quests” holds every quest of Forever. Search by quest, NPC, item, ID or Wowhead link, filter by zone, kind, level and reward, and see the quest givers of a zone on its map: yellow is ready to pick up, blue is repeatable, grey has to wait, and quests in your log show their objectives and where to turn them in. Every quest has its task, NPCs, places with drop chances, requirements, rewards including reputation, and its chain with everything that follows. NPCs and objects have pages of their own, and items tell you which quests need them. What is done or in your log comes from the addon, as of the last `/reload` or logout. If the data lacks a task, a name or a place, the app looks it up at Wowhead when you open the page, and remembers it.
 
 The character page shows the picks of the BiS list you are still missing. The app does not recommend what Forever does not have yet: loot from raids that are not open, from the old world bosses, and from the quests and recipes that go with them. It comes back by itself once it shows up in the data.
 

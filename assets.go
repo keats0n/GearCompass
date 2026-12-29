@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -183,3 +184,59 @@ func (a *App) serveTip(w http.ResponseWriter, r *http.Request) {
 
 // noNet: tests run without the network, unless they bring their own stand-in for Wowhead.
 func (a *App) noNet() bool { return a.offline && !strings.HasPrefix(tipBase, "http://127.0.0.1") }
+
+var (
+	questWords = regexp.MustCompile(`(?s)</table><table><tr><td>(?:<br\s*/?>\s*)*(.*?)(?:(?:<br\s*/?>\s*)*<span class="q">|</td>)`)
+	lineBreak  = regexp.MustCompile(`<br\s*/?>`)
+	anyTag     = regexp.MustCompile(`<[^>]*>`)
+)
+
+// questWord takes the task of a quest out of Wowhead's tooltip.
+func questWord(b []byte) string {
+	var t tip
+	if json.Unmarshal(b, &t) != nil {
+		return ""
+	}
+	m := questWords.FindStringSubmatch(t.Tooltip)
+	if m == nil {
+		return ""
+	}
+	s := strings.TrimSpace(html.UnescapeString(anyTag.ReplaceAllString(lineBreak.ReplaceAllString(m[1], "\n"), "")))
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") || len(s) > 4000 {
+		return "" // nobody has translated it
+	}
+	return s
+}
+
+// serveWowhead brings what the data does not have: the task of new quests and the names of spells, one by one when they are shown.
+func (a *App) serveWowhead(w http.ResponseWriter, r *http.Request) {
+	kind, id := r.URL.Query().Get("kind"), atoi(r.URL.Query().Get("id"))
+	if id <= 0 || kind != "quest" && kind != "spell" {
+		send(w, map[string]string{})
+		return
+	}
+	a.mu.Lock()
+	de, off := a.cfg.Lang == "de", a.noNet()
+	a.mu.Unlock()
+	out := map[string]string{}
+	for _, loc := range []string{"3", "0"} { // German first, English if there is none
+		if off || loc == "3" && !de {
+			continue
+		}
+		b, err := cached(filepath.Join(a.dir, "texts", loc, kind+strconv.Itoa(id)+".json"), askAgain, nameBase+kind+"/"+strconv.Itoa(id)+"?dataEnv=16&locale="+loc, 1<<20,
+			func(b []byte) bool { var t tip; return json.Unmarshal(b, &t) == nil && t.Name != "" })
+		if err != nil {
+			continue
+		}
+		if kind == "spell" {
+			if n, err := goodName(b, ""); err == nil && n != "" {
+				out["name"] = n
+				break
+			}
+		} else if s := questWord(b); s != "" {
+			out["text"] = s
+			break
+		}
+	}
+	send(w, out)
+}

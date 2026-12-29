@@ -141,6 +141,25 @@ func (d *DB) addNames(got map[string]map[string]nameEntry) {
 			d.search[i].fold = fold(g.N + "\n" + g.De)
 		}
 	}
+	if b := d.qbook; b != nil {
+		miss := d.miss
+		d.miss = nil
+		for kind, m := range got {
+			for k := range m {
+				id, n := atoi(k), Name{}
+				switch kind {
+				case "quest":
+					n = d.questName(id)
+				case "item":
+					n = d.itemName(id)
+				default:
+					n = d.whoName(kind[:1] + k)
+				}
+				b.rename(kind, id, n)
+			}
+		}
+		d.miss = miss
+	}
 }
 
 // addonNames lists what the addon shows in dungeons and raids and has no German name yet.

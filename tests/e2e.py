@@ -262,6 +262,17 @@ L6.execute('SIM_FIRE("ENCOUNTER_START",3068,"The Beast",1,10)'); v=show(lambda v
 L6.execute('SIM_FIRE("ENCOUNTER_END",3068,"The Beast",1,10,1)'); v=show(lambda v:3068 in v['down']); ok(v['fight']==0 and 3068 in v['down'] and 3062 in v['down'],'and so does the kill: '+str(v['down']))
 L6.execute('SIM.log={6566,4862}; SIM.prog={[4862]={{text="Spire Spider Egg: 3/15",numFulfilled=3,numRequired=15}}}'); play(60); q=get('quest?id=4862&char='+key_q); ok(q['s']=='log' and q['prog'][0]['have']==3 and q['prog'][0]['need']==15,'a new quest shows as accepted, with its progress')
 L6.execute('SIM.log={6566}; SIM.done[#SIM.done+1]=4862; SIM_FIRE("QUEST_TURNED_IN",4862)'); play(60); ok(get('quest?id=4862&char='+key_q)['s']=='done','and as done once it is handed in')
+# the quest book: what the game told is what the lists say
+ql=lambda x:get('quests?max=9999&'+x+'&char='+key_q); st={r['id']:r['s'] for r in ql('all=1')['rows']}
+ok(len(st)==ql('')['all']>5000,'every quest is in the book')
+ok([r['id'] for r in ql('s=log')['rows']]==[6566] and st[6566]=='log' and st[4862]=='done','log and done as in the game')
+z=ql('reg=z17'); ok(z['cur']['name']['en']=='The Barrens' and z['pins'] and all(r['s']!='off' for r in z['rows']) and z['off']>0,'a zone with its map, and nothing for the other side in it')
+ok({r['s'] for r in ql('reg=z17&all=1')['rows']}>{'off'},'unless asked for')
+ok(ql('q='+urllib.parse.quote("Linken's Sword"))['rows'][0]['id']==3914 and ql('q=3914')['total']==1,'found by name and by number')
+w=get('who?key=n4949&char='+key_q); ok(w['name']['en']=='Thrall' and w['zones'][0]['name']['en']=='Orgrimmar' and any('start' in r['role'] for r in w['quests']),'the page of Thrall: place and quests')
+ok(get('who?key=n0').get('error') and get('who?key=x').get('error') and get('who?key=').get('error') and get('wowhead?kind=x&id=1')=={},'nonsense gets an answer too')
+ok([r['id'] for r in get('item?id=11116&char='+key_q)['quests']]==[3884],'an item knows its quest')
+ok(any(x['id']==3914 for x in get('search?q=linken&char='+key_q)['quests']),'the search at the side finds quests as well')
 L6.execute('SIM.equip[1]=22315; SIM_FIRE("PLAYER_EQUIPMENT_CHANGED")'); play(45); ch=get('character?char='+key_q); ok(next(z for z in ch['slots'] if z['slot']==1).get('id')==22315,'changed gear arrives without a reload')
 ns6.add(12968,True); play(45); s=get('state'); ok(any(i['id']==12968 for i in s['items']),'so does what is put on the list')
 L6.execute('SIM.rolls={[7]=12968}; GroupLootFrame1.shown=true; GroupLootFrame1.rollID=7; SIM_FIRE("START_LOOT_ROLL",7,60000)'); play(6); al=[k for k in L6.globals().UIParent.kids.values() if k.kind=='Button' and k.shown and k.star]

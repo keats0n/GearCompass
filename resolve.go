@@ -119,7 +119,8 @@ type Dungeon struct {
 	Boss *DBoss `json:"boss,omitempty"`
 }
 type Way struct {
-	T       string    `json:"t"` // quest vendor craft drop pvp trade
+	Who     string    `json:"who,omitempty"` // key of the page of whoever has it
+	T       string    `json:"t"`             // quest vendor craft drop pvp trade
 	ID      int       `json:"id"`
 	Name    Name      `json:"name"`
 	Kind    string    `json:"kind,omitempty"`
@@ -187,6 +188,8 @@ type ItemView struct {
 	Beaten *Name  `json:"beaten,omitempty"`
 	Unit   string `json:"unit,omitempty"`
 	Off    *Name  `json:"off,omitempty"` // the specialization, if it is not the one looked at
+
+	Quests []QuestRow `json:"quests,omitempty"` // that need it, start with it or hand it out
 }
 
 var standingFloor = []int{0, -42000, -6000, -3000, 0, 3000, 9000, 21000, 42000}

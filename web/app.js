@@ -3,9 +3,11 @@
 const solo=location.pathname==="/live"||/[?&]live/.test(location.search); // the popout: nothing but the live map
 let S=null,lang=null,view=solo?"live":"home",sel=0,extra=null,home=null,LST=null,farmAt={id:0,area:0},spotOff=new Set(),query="",hits=null,folderErr="",timer=0;
 let insts=null,runs=null,inst=null,instKey=null,lo="",gearAt=0,chr=null,shownVersion=null,wasHere="",quick=null,quest=null,questAt={id:0,goal:0},bis=null,bisAsk={cls:0,build:"",phase:0};
+const QA0={q:"",reg:"",s:"",kind:"",lv:"",gear:"",sort:"",all:false,max:100};
+let qs=null,qsAsk={...QA0},qsTurn=0,who=null,whoKey="";
 const $=s=>document.querySelector(s);
 const t=(k,v)=>{let s=I18N[lang][k];if(s===undefined)return k;if(v&&typeof s==="string")for(const a in v)s=s.replaceAll("{"+a+"}",v[a]);return s};
-const N=n=>n?(n[lang]||n.en):"";
+const N=n=>{const s=n?(n[lang]||n.en):"";return s&&s[0]==="#"&&/^#\d+$/.test(s)?t("noname"):s};
 const nf=(x,d=0)=>x.toLocaleString(lang==="de"?"de-DE":"en-GB",{maximumFractionDigits:d});
 const pc=p=>nf(p,p<1?2:1)+(lang==="de"?" %":"%");
 function h(tag,a,...kids){
@@ -137,6 +139,14 @@ function tipDraw(id,at,d,o){
   if(df.length)c.append(h("div.vs",null,h("div.cap",null,t("tip_vs")),df));
   if(d.wowhead)c.append(h("div.by",null,"Tooltip: Wowhead"));
   e.replaceChildren(c,...(o?[tipCard(o,true)]:[]));
+  tipPlace(e,at);
+}
+// a small note in the style of the tooltips
+function note(at,title,lines){
+  tipFor=null;const e=$("#tip");e.replaceChildren(h("div.card.tipc.note",null,h("b",null,title),lines));tipPlace(e,at);
+}
+const noted=(title,lines)=>({onmouseenter(e){note(e.currentTarget,title,typeof lines==="function"?lines():lines)},onmouseleave:tipHide});
+function tipPlace(e,at){
   e.className="on";
   const r=at.getBoundingClientRect(),w=e.offsetWidth,hh=e.offsetHeight;
   let x=r.right+12,y=r.top-6;
@@ -216,25 +226,27 @@ async function fetchView(){
     const i=instKey&&!instKey.startsWith("@")?await api(`instance?key=${encodeURIComponent(instKey)}&${cq()}`):null;if(late())return;inst=i;
   }
   if(view==="quest"){const r=await api(`quest?id=${questAt.id}&goal=${questAt.goal||0}&${cq()}`);if(late())return;quest=r}
+  if(view==="quests"){const r=await api(qsUrl());if(late())return;qs=r;qsTurn++}
+  if(view==="who"){const r=await api(`who?key=${enc(whoKey)}&${cq()}`);if(late())return;who=r}
   if(view==="live")await liveFetch(late);
   if(view==="character"){const r=await api(`character?slot=${gearAt}&phase=${bisAsk.phase}&${cq()}`);if(late())return;chr=r}
   if(view==="bis"){const r=await api(`bis?class=${bisAsk.cls||""}&build=${bisAsk.build}&phase=${bisAsk.phase}&${cq()}`);if(late())return;bis=r}
 }
 /* where you came from: every page keeps its place, the back button of the mouse and Alt+Left work too */
 let H=[],at=0;
-const sig=()=>[view,view==="goals"?sel||"L"+LST:"",view==="dungeons"?instKey:"",view==="quest"?questAt.id:"",view==="live"?liveKey:""].join("|");
+const sig=()=>[view,view==="goals"?sel||"L"+LST:"",view==="dungeons"?instKey:"",view==="quest"?questAt.id:"",view==="live"?liveKey:"",view==="quests"?qsAsk.reg:"",view==="who"?whoKey:""].join("|");
 const opened=()=>[...document.querySelectorAll(".main details")].map(d=>d.open);
 const reopen=o=>{const l=document.querySelectorAll(".main details");if(o.length===l.length)l.forEach((d,k)=>{d.open=o[k]})};
-const snap=()=>({view,sel,LST,instKey,gearAt,query,bis:{...bisAsk},quest:{...questAt},liveKey,farm:{...farmAt},top:$(".main")?.scrollTop||0,side:$(".scroll")?.scrollTop||0,open:opened(),
-  name:view==="goals"&&sel&&extra?extra.name:view==="quest"&&quest&&quest.name?quest.name:view==="dungeons"&&instKey&&instKey[0]!=="@"&&inst?inst.name:null});
+const snap=()=>({view,sel,LST,instKey,gearAt,query,bis:{...bisAsk},quest:{...questAt},qs:{...qsAsk},whoKey,liveKey,farm:{...farmAt},top:$(".main")?.scrollTop||0,side:$(".scroll")?.scrollTop||0,open:opened(),
+  name:view==="goals"&&sel&&extra?extra.name:view==="quest"&&quest&&quest.name?quest.name:view==="dungeons"&&instKey&&instKey[0]!=="@"&&inst?inst.name:view==="who"&&who&&who.name?who.name:view==="quests"&&qsAsk.reg&&qs&&qs.cur?qs.cur.name:null});
 function step(s,was){if(sig()===was)return;H[at]=s;H.length=++at;history.pushState({i:at},"")}
 const placeOf=s=>s.name?N(s.name):s.view==="goals"?listName(s.LST):s.view==="dungeons"?t(s.instKey==="@places"?"places":s.instKey==="@quick"?"quick":(s.instKey||"").startsWith("@runs")?"runs":"i_all"):t(s.view);
-const backBtn=()=>at>0&&H[at-1]&&(view==="goals"&&sel||view==="quest"||view==="dungeons"&&instKey[0]!=="@")?h("button.btn.back",{onclick(){history.back()}},"‹ "+t("back",{x:placeOf(H[at-1])})):null;
+const backBtn=()=>at>0&&H[at-1]&&(view==="goals"&&sel||view==="quest"||view==="who"||view==="quests"&&qsAsk.reg||view==="dungeons"&&instKey[0]!=="@")?h("button.btn.back",{onclick(){history.back()}},"‹ "+t("back",{x:placeOf(H[at-1])})):null;
 addEventListener("popstate",async e=>{
   document.querySelectorAll("dialog").forEach(d=>d.close());
   const i=e.state?.i,s=H[i];H[at]=snap();at=i||0;
   if(!s){view="home";sel=0;await fetchView();draw();return}
-  ({view,sel,LST,instKey,gearAt,query}=s);Object.assign(bisAsk,s.bis);questAt=s.quest;liveKey=s.liveKey;farmAt=s.farm;tipMute=0;
+  ({view,sel,LST,instKey,gearAt,query}=s);Object.assign(bisAsk,s.bis);questAt=s.quest;qsAsk={...s.qs};whoKey=s.whoKey;liveKey=s.liveKey;farmAt=s.farm;tipMute=0;
   if(LST&&!S.lists.includes(LST))LST=null;
   if(query)await find();else hits=null;
   opening++;const id=sel,x=id?await api(`item?id=${id}&${cq()}`):null;if(id===sel)extra=x;
@@ -242,6 +254,8 @@ addEventListener("popstate",async e=>{
 });
 async function go(v,key,list){const s=snap(),was=sig();opening++;if(v==="goals"||v==="home"){query="";hits=null}if(v==="goals"){sel=0;if(list!==undefined)LST=list}view=v;if(key)instKey=key;await fetchView();step(s,was);draw();$(".main").scrollTop=0}
 async function openQuest(id,goal){mapClose();const s=snap(),was=sig(),my=++opening;const q={id,goal:goal&&goal!==id?goal:0};questAt=q;view="quest";await fetchView();if(my!==opening)return;step(s,was);draw();$(".main").scrollTop=0}
+async function openWho(key){mapClose();const s=snap(),was=sig(),my=++opening;whoKey=key;view="who";await fetchView();if(my!==opening)return;step(s,was);draw();$(".main").scrollTop=0}
+async function openQuests(p){mapClose();const s=snap(),was=sig(),my=++opening;qsAsk={...QA0,...p};view="quests";await fetchView();if(my!==opening)return;step(s,was);draw();$(".main").scrollTop=0}
 async function find(){const q=query;const r=await api(`search?q=${encodeURIComponent(q)}&char=${encodeURIComponent(S.char)}`);if(q===query)hits=r}
 let opening=0;
 async function open(id){mapClose();tipMute=id;const s=snap(),was=sig(),my=++opening,x=await api(`item?id=${id}&char=${encodeURIComponent(S.char)}`);if(my!==opening)return;view="goals";sel=id;extra=x;step(s,was);draw();$(".main").scrollTop=0}
@@ -272,14 +286,16 @@ const GROUPS=["ready","missing","unsure","closed","blocked","unknown","owned"];
 const byName=(a,b)=>N(a.name).localeCompare(N(b.name),lang),byGain=(a,b)=>{const v=x=>!x.gain||x.beaten?-2:x.off?-1:0;return v(b)-v(a)||(v(a)>-2?b.gain.v-a.gain.v:0)||byName(a,b)}; // the best first, then what is for the other specialization
 const order=(l,by=byName)=>GROUPS.flatMap(g=>l.filter(i=>i.state===g).sort(by));
 
+let drawn="";
 function draw(){
   document.documentElement.classList.toggle("solo",solo);
   tipHide();
-  const keep=$(".find input")&&$(".find input")===document.activeElement?[$(".find input").selectionStart,$(".find input").selectionEnd]:null;
-  const st=$(".scroll")?.scrollTop||0,mt=$(".main")?.scrollTop||0;
+  const box=[".find input",".qfind input"].find(x=>$(x)&&$(x)===document.activeElement),keep=box?[$(box).selectionStart,$(box).selectionEnd]:null;
+  const st=$(".scroll")?.scrollTop||0,mt=$(".main")?.scrollTop||0,was=drawn===sig()&&opened(); // the same page again: what is open stays open
   $("#app").replaceChildren(top(),side(),h("main.main",{tabindex:-1},page()));
+  drawn=sig();if(was)reopen(was);
   if($(".scroll"))$(".scroll").scrollTop=st;$(".main").scrollTop=mt;
-  if(keep&&$(".find input")){const i=$(".find input");i.focus();i.setSelectionRange(...keep)}
+  if(keep&&$(box)){const i=$(box);i.focus();i.setSelectionRange(...keep)}
 }
 const stand=c=>t("sync",{t:new Date(c.updated*1000).toLocaleString(lang==="de"?"de-DE":"en-GB",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})});
 const GEAR="M10.300 3h3.400l.5 2.600 1.800 1 2.500-.9 1.700 3-2 1.700v2.100l2 1.700-1.700 3-2.500-.9-1.800 1-.5 2.700h-3.400l-.5-2.700-1.800-1-2.500.9-1.700-3 2-1.700v-2.100l-2-1.700 1.700-3 2.500.9 1.800-1zM12 9a3 3 0 100 6 3 3 0 000-6z";
@@ -287,7 +303,7 @@ function top(){
   const c=S.chars.find(x=>x.key===S.char);
   return h("header.top",null,
     h("button.brand",{onclick(){go("home")}},h("img",{src:"icon.svg",alt:""}),"GearCompass"),
-    h("nav.tabs",{"aria-label":"GearCompass"},["home","goals","dungeons","live","bis","character"].map(v=>h("button",{"aria-current":view===v,class:v==="live"&&S.here?"now":"",onclick(){v==="dungeons"?go(v,"@all"):go(v)}},t(v)))),
+    h("nav.tabs",{"aria-label":"GearCompass"},["home","goals","dungeons","quests","live","bis","character"].map(v=>h("button",{"aria-current":view===v||v==="quests"&&(view==="quest"||view==="who"),class:v==="live"&&S.here?"now":"",onclick(){v==="dungeons"?go(v,"@all"):v==="quests"?openQuests():go(v)}},t(v)))),
     S.update&&!S.updating?h("button.btn.prime",{onclick(){api("update",{})}},t("upd_btn",{v:S.update.version})):null,
     S.updating?h("span.st.note",{role:"status"},t("upd_run")):null,
     S.chars.length?h("select",{"aria-label":t("character"),onchange(e){S.char=e.target.value;sel=0;lo=loOf(S.char);gearAt=0;load()}},S.chars.map(x=>{const o=h("option",{value:x.key},`${x.name}, ${t("cls")[x.class]||""} ${x.level}`);o.selected=x.key===S.char;return o})):null,
@@ -301,11 +317,14 @@ function side(){
   if(view!=="goals"&&view!=="home")return h("aside.side.none",null,h("div.scroll"));
   let list;
   if(query&&hits){
-    const links=hits.total>1&&/item[=:/]\d|^[\d\s,;]+$/.test(query);
-    list=[h("div.group",null,t(hits.total>60?"hitsmore":"hits",{n:nf(hits.total)})),
+    const links=hits.total>1&&/item[=:/]\d|^[\d\s,;]+$/.test(query),ql=hits.quests||[],wl=hits.who||[];
+    const people=wl.length?[h("div.group",null,t("sr_who")),wl.slice(0,ql.length?3:6).map(w=>h("button.row.who3",{onclick(){openWho((w.kind==="object"?"o":"n")+w.id)}},face(w.look,w.kind==="object"?"chest":"quest","s"),h("span.nm",null,N(w.name)),h("span"),h("small",null,w.place?N(w.place.zone):""))),hits.whoMore||wl.length>(ql.length?3:6)?h("button.linkish.allof",{onclick(){openQuests({q:query})}},t("sr_all")):null]:null;
+    const quests=ql.length?[h("div.group",null,t("sr_quests",{n:nf(hits.questTotal)})),ql.map(q=>h("button.row.qr3",{onclick(){openQuest(q.id)}},qMark(q),h("span.nm",null,N(q.name)),h("span"),h("small",null,[t("lv",{x:q.level}),q.zone?N(q.zone):""].filter(Boolean).join(", ")))),hits.questTotal>ql.length?h("button.linkish.allof",{onclick(){openQuests({q:query})}},t("sr_all")):null]:null;
+    list=[!hits.total?null:h("div.group",null,t(hits.total>60?"hitsmore":"hits",{n:nf(hits.total)})),
       links&&S.char?h("div.find",null,h("button.btn",{onclick(){change("add",hits.hits.map(x=>x.id))}},t("addall",{n:hits.hits.length}))):null,
       hits.hits.length?hits.hits.map(x=>h("div.hit",null,h("button.row",{"aria-current":sel===x.id,...hover(x.id),onclick(){open(x.id)}},ico(x.id,x.q,x.slot,"s"),h("span.nm",{class:"q"+x.q},N(x.name)),h("span"),h("small",null,[x.kind?t("k_"+x.kind):t("slot")[x.slot],x.rl?t("lv",{x:x.rl}):""].filter(Boolean).join(", "))),
-        S.char?plus(x.id,x.on,N(x.name),true):null)):h("p.group",null,t("nohits"))];
+        S.char?plus(x.id,x.on,N(x.name),true):null)):ql.length||wl.length?null:h("p.group",null,t("nohits"))];
+    list=hits.total>12?[quests,people,list]:[list,quests,people];
   }else{
     const mine=S.items.filter(i=>onLst(i)&&(!F.goal||GROUP[i.slot]===F.goal));
     list=[h("div.lists",null,[null,...lists()].map(l=>{const n=S.items.filter(i=>l===null||(i.list||"")===l).length;return h("button",{"aria-pressed":view==="goals"&&!sel&&LST===l,onclick(){go("goals",null,l)}},h("span",null,listName(l)),h("b",null,n))}),h("button.new",{onclick(){newList(()=>go("goals"))}},t("l_newdots"))),
@@ -350,12 +369,14 @@ function page(){
   else if(view==="goals")b=!sel?listPage():extra&&extra.id===sel?item(extra):null;
   else if(view==="bis")b=bis&&!bis.error?bisPage():null;
   else if(view==="quest")b=quest&&!quest.error&&quest.id===questAt.id?questPage():quest&&quest.error?hero("forest",h("h1",null,t("qp_none"))):null;
+  else if(view==="quests")b=qs?questsPage():null;
+  else if(view==="who")b=who&&!who.error&&who.key===whoKey?whoPage():who&&who.error?hero("forest",h("h1",null,t("wh_none"))):null;
   else if(view==="live")b=livePage();
   else if(!real())b=setup();
   else if(view==="dungeons")b=!insts?null:instKey==="@all"?gallery():instKey==="@places"?places():instKey.startsWith("@runs")?runs&&runsPage():instKey==="@quick"?quick&&quickPage():inst&&!inst.error?dungeon():null;
   else if(view==="character")b=chr&&chr.slots?character():null;
   if(!b)b=hero("snow",h("h1",null,t("loading")));
-  return view==="live"?h("div.page.wide",null,n,b):h("div.page",null,n,b);
+  return h("div.page",{class:view==="live"?"wide":view==="quests"&&qsAsk.reg&&qs&&qs.pins?"broad":""},n,b);
 }
 function folder(){
   const inp=h("input",{type:"text",value:S.wowDir,"aria-label":t("s1"),placeholder:"C:\\Program Files (x86)\\World of Warcraft"});
@@ -423,16 +444,18 @@ function item(i){
   if(farmed){head=i.need&&i.state!=="owned"?t("mt_need",{a:nf(i.owned),b:nf(i.need)}):real()&&i.owned?t("mt_have",{n:nf(i.owned)}):t("mt_head");lead=i.farm.zones.length&&i.farm.zones.every(z=>z.spots.every(s=>s.kind==="skin"))?t("mt_skin"):i.farm.zones.length>1?t("mt_lead"):""}
   const ways=farmed?i.ways.filter(w=>w.t!=="drop"&&w.t!=="vendor"&&w.t!=="trade"):i.ways,rest=farmed?ways:ways.slice(usable?1:0);
   const sc=best&&best.dungeon?SCENE[best.dungeon.map]:({vendor:"camp",craft:"fire",quest:"forest",pvp:"keep"}[best&&best.t])||"ruins";
+  const part=r=>r.includes("start")?["start"]:r.includes("give")?["give"]:r, // the quest is told once what the item is for
+    tasks=i.quests&&i.quests.length?[h("h2.sec",null,t("it_quests")),h("div.panel",null,qList(i.quests.map(q=>({...q,role:part(q.role),mine:q.role.includes("start")}))))]:null;
   const others=[rest.length?h("h2.sec",null,t(usable||farmed?"other":"ways")):null,
     rest.map(w=>h("details.way",null,h("summary",null,h("b",null,t("t_"+w.t)),h("span",null,w.t==="trade"?"":line(w,true)),h("span",null,w.block?t("b_"+w.block):"")),h("div.in",null,route(w,i))))];
   return [hero(sc||"ruins",[h("div",null,h("div.who",null,h("span",{...hover(i.id),tabindex:0},ico(i.id,i.q,i.slot,"l")),h("div",null,h("h1",{class:"q"+i.q},N(i.name)),
         h("p.sub",null,[i.kind?t("k_"+i.kind):t("slot")[i.slot],kind===t("slot")[i.slot]?"":kind,i.il?t("ilvl",{n:i.il}):"",i.rl>1?t("lv",{x:i.rl}):"",i.bind&&i.bind<4?t("bind"+i.bind):""].filter(Boolean).join(", ")))),
         h("div.acts",null,listBox(i),h("a",{href:`https://www.wowhead.com/${lang==="de"?"forever/de":"forever"}/item=${i.id}`,target:"_blank",rel:"noreferrer"},t("wowhead"))))],usable&&!farmed?portrait(best):null,best&&best.dungeon),
+    i.kind==="quest"?tasks:null,
     farmed?[h("h2.sum",null,head),lead?h("p.lead",null,lead):null,farm(i)]:null,
-    
     farmed?null:h("div.igrid",{class:i.slot?"":"one"},h("div",null,h("h2.sum",null,head),lead?h("p.lead",null,lead):null,usable?h("div.panel",null,route(best,i)):null,others),i.slot?tipBox(i.id):null),
     !farmed&&i.farm&&i.farm.zones.length&&i.ways.some(w=>w.t==="drop"&&!w.dungeon&&!w.block)?[h("h2.sec",null,t("mp_sec")),farm(i)]:null,
-    farmed?others:null];
+    farmed?others:null,i.kind==="quest"?null:tasks];
 }
 // the tooltip of the item, always open, with what is worn now and what would change
 function tipBox(id){
@@ -475,7 +498,7 @@ function req(r,w){
   if(r.k==="skill")return stop(s,r.n>1?t("skill",{x,n:r.n}):t("skill0",{x}),s==="unknown"?"":r.h?t("skill_have",{h:r.h}):t("skill_none"));
   if(r.k==="pvp")return stop(s,t("pvp",{n:r.n}),t("pvpS"));
   if(r.k==="rep")return stop(s,t("rep",{r:t("st")[r.n-1],x}),s==="ok"?"":s==="miss"?t("rep_have",{n:nf(r.mask-(r.h||0))}):t("rep_unknown"),s==="miss"&&(r.h||0)>=0&&r.mask>0?meter(r.h||0,r.mask,`${nf(r.h||0)} / ${nf(r.mask)}`,"rep"):null,
-    r.repq?h("div",null,h("p",null,t("repq")),h("ul.sublist",null,r.repq.map(q=>h("li",null,h("b",null,N(q.name))," +"+nf(q.amount)+", "+t("q_from",{n:q.min||1})+(q.place?", "+where(q.place):"")))),h("p",null,t("repkill"))):null);
+    r.repq?h("div",null,h("p",null,t("repq")),h("ul.sublist",null,r.repq.map(q=>h("li",null,h("button.linkish",{onclick(){openQuest(q.id)}},N(q.name))," +"+nf(q.amount)+", "+t("q_from",{n:q.min||1})+(q.place?", "+where(q.place):"")))),h("p",null,t("repkill"))):null);
   if(r.k==="key")return stop(s,t("key",{x}),"",s==="ok"?null:h("p",null,t("k_"+r.note)),
     s!=="ok"&&r.from?h("p",null,t("keyfrom",{x:r.from.map(brief).join("; ")})):null,
     s!=="ok"&&r.quests?h("details",null,h("summary",null,`${t("keyquests")} (${r.quests.filter(q=>q.s==="done").length}/${r.quests.length})`),h("ol.route",null,chain(r.quests))):null);
@@ -500,6 +523,10 @@ function recipe(w){
   if(w.kind!=="auto"&&w.kind!=="trainer"&&!(w.pats||[]).some(p=>p.ways&&p.ways.length))o.push(h("p",null,t("r_none")));
   return o;
 }
+// a name that leads to the page of whoever carries it
+const whoLink=(kind,id,name)=>id&&/^[no]$/.test(kind)?h("button.linkish.wholink",{onclick(){openWho(kind+id)}},N(name)):N(name);
+const briefKind=b=>b.kind==="npc"||b.kind==="talk"||b.kind==="vendor"?"n":b.kind==="obj"||b.kind==="object"?"o":"";
+const mixT=(k,x)=>{const [a,b]=t(k).split("{x}");return [a,x,b||""]};
 const questLink=(id,name,goal)=>h("button.linkish.quest",{onclick(){openQuest(id,goal)}},t("q",{x:N(name)}));
 const brief=b=>N(b.name)+(b.place?", "+where(b.place):"")+(b.chance?` (${pc(b.chance)})`:"");
 const itemText=m=>h("button.linkish",{...hover(m.id),onclick(){open(m.id)}},ico(m.id,1,"any"),N(m.name));
@@ -527,21 +554,21 @@ function chain(qs,goal){
     const kind=I18N[lang]["q_kind"+q.kind];
     out.push(stop(st,questLink(q.id,q.name,goal),[t("q_"+q.s),q.s!=="done"&&q.min>1?t("q_from",{n:q.min}):"",kind||"",q.alt?t("q_alt"):""].filter(Boolean).join(", "),
       q.s==="done"?null:h("ul",null,
-        q.start?h("li",null,(q.start[0].kind==="item"?t("q_startitem"):t("q_start"))+" ",h("b",null,N(q.start[0].name)),q.start[0].place?", "+where(q.start[0].place):""," ",pin(q.start[0].name,q.start[0].place)):null,
-        (q.objs||[]).map(o=>h("li",null,t(v[o.kind])+" ",h("b",null,o.n>1?o.n+"× ":"",o.kind==="item"?h("button.linkish",{...hover(o.id),onclick(){open(o.id)}},N(o.name)):N(o.name)),o.from?(o.kind==="item"?`${t("from")} `+o.from.map(brief).join(", "):", "+where(o.from[0].place)):"")),
-        q.end?h("li",null,t("q_end")+" ",h("b",null,N(q.end[0].name)),q.end[0].place?", "+where(q.end[0].place):""," ",pin(q.end[0].name,q.end[0].place)):null)));
+        q.start?h("li",null,(q.start[0].kind==="item"?t("q_startitem"):t("q_start"))+" ",h("b",null,q.start[0].kind==="item"?N(q.start[0].name):whoLink(briefKind(q.start[0]),q.start[0].id,q.start[0].name)),q.start[0].place?", "+where(q.start[0].place):""," ",pin(q.start[0].name,q.start[0].place)):null,
+        (q.objs||[]).map(o=>h("li",null,t(v[o.kind])+" ",h("b",null,o.n>1?o.n+"× ":"",o.kind==="item"?h("button.linkish",{...hover(o.id),onclick(){open(o.id)}},N(o.name)):whoLink(briefKind(o),o.id,o.name)),o.from?(o.kind==="item"?`${t("from")} `+o.from.map(brief).join(", "):", "+where(o.from[0].place)):"")),
+        q.end?h("li",null,t("q_end")+" ",h("b",null,whoLink(briefKind(q.end[0]),q.end[0].id,q.end[0].name)),q.end[0].place?", "+where(q.end[0].place):""," ",pin(q.end[0].name,q.end[0].place)):null)));
   }
   return out;
 }
 function goal(w,i){
   const p=[],d=w.dungeon,x=N(w.t==="craft"&&i?i.name:w.name);
-  let title;
-  if(w.t==="vendor"){title=t("buy",{x});if(w.place)p.push([where(w.place)," ",pin(w.name,w.place)]);p.push(w.reals?t("reals",{n:w.reals}):w.price?t("price",{x:money(w.price)}):t("noprice"))}
+  let title;const wn=w.who?whoLink(w.who[0],+w.who.slice(1),w.name):x;
+  if(w.t==="vendor"){title=mixT("buy",wn);if(w.place)p.push([where(w.place)," ",pin(w.name,w.place)]);p.push(w.reals?t("reals",{n:w.reals}):w.price?t("price",{x:money(w.price)}):t("noprice"))}
   else if(w.t==="craft")title=t("craft",{x});
   else if(w.t==="pvp")title=t("pvpget");
   else if(w.t==="trade"){title=t("trade");p.push(t(w.kind==="maybe"?"tradeM":"tradeS"))}
   else{
-    title=w.kind==="world"?t("world"):w.kind==="trash"?t("trash"):w.kind==="shared"?t("shared"):w.kind==="cont"?t("container",{x}):w.kind==="obj"||w.name.en==="The Vault"?t("loot",{x}):t("kill",{x});
+    title=w.kind==="world"?t("world"):w.kind==="trash"?t("trash"):w.kind==="shared"?t("shared"):w.kind==="cont"?t("container",{x}):w.kind==="obj"||w.name.en==="The Vault"?mixT("loot",wn):mixT("kill",wn);
     if(w.kind==="world"){if(w.lo)p.push(t("worldL",{a:w.lo,b:w.hi}));p.push(t("worldS"))}
     else{
       if(d)p.push([N(d.name),d.pos?t("boss",{a:d.pos,b:d.of}):""].filter(Boolean).join(", "));
@@ -592,59 +619,241 @@ function farm(i){
   return out;
 }
 
+/* ---------------------------------------------------------------- quests: small parts */
+const me=()=>S.chars.find(x=>x.key===S.char);
+// the sign over the head of whoever gives it, as in the game
+const QSIGN={ready:["start","!"],open:["start","!"],log:["end","?"],later:["later","!"],event:["later","!"],done:["ok","✓"],closed:["shut","!"],off:["shut","!"]};
+const undone=q=>(q.prog||[]).some(p=>p.have<p.need);
+const qMark=q=>{const [c,x]=QSIGN[q.s]||QSIGN.open;return h("span.qs",{class:q.rep&&c==="start"?"rep":c==="end"&&undone(q)?"later":c,title:t(c==="end"&&!undone(q)&&q.prog?"qs1_turn":"qs1_"+q.s)},x)};
+// how hard it is for the character, in the colours of the quest log
+function hard(l){
+  const c=me();if(!c||!l)return "";const d=l-c.level,grey=c.level<6?0:c.level<40?c.level-5-Math.floor(c.level/10):c.level<60?c.level-1-Math.floor(c.level/5):c.level-9;
+  return d>4?"h4":d>2?"h3":d>=-2?"h2":l>grey?"h1":"h0";
+}
+const qn=n=>t(n===1?"qs_n1":"qs_n",{n:nf(n)});
+const whoRef=w=>(w.kind==="object"||w.kind==="obj"?"o":"n")+w.id;
+const qTag=q=>q.kind&&I18N[lang]["qt_"+q.kind]?h("b.qtag",{class:q.kind},t("qt_"+q.kind)):null;
+// why it can not be picked up now
+function qWhy(q){
+  const x=q.whyName?N(q.whyName):"",l=()=>q.whyId?h("button.linkish",{onclick(){openQuest(q.whyId)}},x):x;
+  const mix=(k,v)=>{const [a,b]=t(k,v).split("{x}");return h("span.why",null,a,l(),b||"")};
+  switch(q.why){
+    case "level":return h("span.why",null,t("qw_level",{n:q.whyN}));
+    case "quest":case "with":case "other":case "passed":return mix("qw_"+q.why);
+    case "skill":return h("span.why",null,t(q.whyN>1?"qw_skill":"qw_skill0",{x,n:q.whyN}));
+    case "rep":case "norep":return h("span.why",null,t("qw_"+q.why,{x,r:t("st")[q.whyN-1]}));
+    case "faction":case "class":case "race":return h("span.why",null,t("b_"+q.why));
+  }
+  if(q.s==="event")return h("span.why",null,t("qw_event",{x}));
+  if(q.s==="closed")return h("span.why",null,x?t("qw_closed",{x}):t("b_closed"));
+  return null;
+}
+function qRow(q,extra){
+  const st=q.start,up=(q.items||[]).filter(x=>x.gain&&!x.beaten).sort((a,b)=>b.gain.v-a.gain.v)[0];
+  return h("li.qrow",{class:"s_"+q.s,"data-id":q.id},qMark(q),
+    h("b.lvl",{class:hard(q.level),title:q.level?t("lv",{x:q.level}):null},q.level||""),h("div",null,h("div.qn",null,h("button.linkish",{onclick(){openQuest(q.id)}},N(q.name)),qTag(q),q.rep?h("b.qtag.rep",null,t("qt_rep")):null,q.side&&(!me()||q.s==="off")?h("b.qtag",{class:q.side===1?"ally":"horde"},t(q.side===1?"side1":"side2")):null),
+      h("small",null,q.role&&q.role.length?h("span.role2",null,q.role.map(r=>t("qr_"+r)).join(", ")):null,q.mine?null:q.hit?h("span",null,t("qs_hit",{x:N(q.hit)})):null,
+        q.mine?null:st?h("span",null,st.kind==="item"?t("qs_item",{x:N(st.name)}):N(st.name),st.place?extra==="zone"&&st.place.area===(qs.cur&&qs.cur.area)?st.place.x?` (${nf(st.place.x,1)} / ${nf(st.place.y,1)})`:"":", "+where(st.place):""):q.zone&&!q.role?h("span",null,N(q.zone)):null,q.objs?h("span",null,t("qs_asks",{x:q.objs.map(o=>(o.n>1?o.n+"× ":"")+N(o.name)).join(", ")})):null,qWhy(q)),
+      q.prog&&q.prog.length?h("div.qprog",null,q.prog.map(p=>h("span",{class:p.have>=p.need?"ok":""},p.text?p.text+" ":"",`${nf(p.have)}/${nf(p.need)}`))):null),
+    h("div.qi",null,(q.items||[]).slice(0,5).map(x=>h("button.linkish",{"aria-label":N(x.name),...hover(x.id,x.gain&&x.gain.over),onclick(){open(x.id)}},ico(x.id,x.q,x.slot||"any","s"))),(q.items||[]).length>5?h("small",null,"+"+(q.items.length-5)):null,up?h("span.gain",null,"+"+nf(up.gain.v,1)+" ",h("small",null,unit(qs&&qs.unit||who&&who.unit))):null));
+}
+
+// the quests of a person or an item; what the character can never do waits behind a click
+function qList(l){
+  const yes=l.filter(q=>q.s!=="off"),no=l.filter(q=>q.s==="off");
+  if(!yes.length||no.length<3)return h("ul.qlist",null,l.map(q=>qRow(q)));
+  return [h("ul.qlist",null,yes.map(q=>qRow(q))),h("details.rest",null,h("summary",null,t("qs_offn",{n:nf(no.length)})),h("ul.qlist",null,no.map(q=>qRow(q))))];
+}
+
+/* ---------------------------------------------------------------- quests: look for them */
+const qsPlain=()=>!qsAsk.q.trim()&&!qsAsk.reg&&!qsAsk.s&&!qsAsk.kind&&!qsAsk.lv&&!qsAsk.gear&&!qsAsk.sort&&!qsAsk.all;
+function qsUrl(){
+  const a=qsAsk,c=me(),[lo1,hi1]=a.lv==="near"&&c?[Math.max(1,c.level-5),c.level+3]:a.lv&&a.lv!=="near"?a.lv.split("-"):[0,0];
+  return `quests?q=${enc(a.q.trim())}&reg=${a.reg}&s=${a.s}&kind=${a.kind}&gear=${a.gear}&sort=${a.sort}&lvlo=${lo1}&lvhi=${hi1}&max=${a.reg?1000:a.max}${a.all?"&all=1":""}&${cq()}`;
+}
+async function qsSet(p,push){
+  const s=snap(),was=sig(),my=++qsTurn;Object.assign(qsAsk,{max:100},p);
+  const r=await api(qsUrl());if(my!==qsTurn||view!=="quests")return;
+  qs=r;if(push)step(s,was);const m=$(".main").scrollTop;draw();$(".main").scrollTop=push?0:m;
+}
+const QG=["zone","city","inst","pvp","class","prof","event"];
+function regPick(){
+  const l=qs.regs,o=(v,n)=>{const e=h("option",{value:v},n);e.selected=qsAsk.reg===v;return e};
+  return h("select",{"aria-label":t("qf_reg"),onchange(e){qsSet({reg:e.target.value},true)}},o("",t("qf_reg0")),qs.cur&&!l.some(x=>x.k===qs.cur.k)?o(qs.cur.k,N(qs.cur.name)):null,
+    QG.map(g=>{const x=l.filter(r=>r.group===g).sort((a,b)=>N(a.name).localeCompare(N(b.name),lang));return x.length?h("optgroup",{label:t("qg_"+g)},x.map(r=>o(r.k,N(r.name)))):null}));
+}
+function questsPage(){
+  const a=qsAsk,c=me(),g=qs.cur,f=g&&qs.regs.find(r=>r.k===g.k)||g,plain=qsPlain(),known=qs.known,inst=g&&g.group==="inst"?{map:+g.k.slice(1),art:true}:null;
+  const sum=f&&f.n!==undefined?[f.lo?t(g.group==="inst"?"qs_lvi":"qs_lv",{x:f.hi>f.lo?f.lo+"–"+f.hi:f.lo}):"",known?t("qs_sum",{a:nf(f.ready),b:nf(f.done),n:nf(f.n)}):qn(f.n)].filter(Boolean).join(". "):"";
+  const go2=p=>qsSet(p);
+  const head=hero(inst?SCENE[inst.map]||"keep":g&&g.group==="class"?"arcane":g&&g.group==="prof"?"fire":"forest",[h("h1",null,g?N(g.name):t("quests")),h("p.sub",null,g?sum:known?t("qs_subC",{n:nf(qs.all),x:c.name}):t("qs_sub",{n:nf(qs.all)})),
+    h("div.qfind",null,h("input",{type:"search",placeholder:t(g?"qs_findIn":"qs_find"),"aria-label":t("qs_find"),value:a.q,spellcheck:"false",onkeydown(e){if(e.key==="Enter"&&qs.rows.length&&a.q.trim())openQuest(qs.rows[0].id)},oninput(e){qsAsk.q=e.target.value;clearTimeout(timer);const v=e.target.value;timer=setTimeout(()=>{if(view==="quests"&&qsAsk.q===v)go2({q:v})},200)}}))],
+    inst?g.inst?h("button.btn",{onclick(){go("dungeons",g.inst)}},t("qs_inst")):null:null,inst);
+  const bar=h("div.bar.qbar",null,known?h("div.seg",{role:"group","aria-label":t("qf_s")},["","ready","log","done"].map(k=>h("button",{"aria-pressed":a.s===k,onclick(){go2({s:k})}},t("qf_s"+(k||"all"))))):null,
+    regPick(),pickList(t("qf_kind"),["","dungeon","group","raid","pvp","rep","class"].map(k=>[k,t("qf_k"+(k||"all"))]),a.kind,v=>go2({kind:v})),
+    pickList(t("qf_lv"),[["",t("qf_lv0")],c?["near",t("qf_near")]:null,...["1-10","11-20","21-30","31-40","41-50","51-60"].map(x=>[x,cap(t("lv",{x:x.replace("-","–")}))])].filter(Boolean),a.lv,v=>go2({lv:v})),
+    pickList(t("qf_gear"),[["",t("qf_gear0")],["gear",t("qf_gear1")],c?["up",t("qf_gear2")]:null].filter(Boolean),a.gear,v=>go2({gear:v,...(v==="up"&&!a.sort?{sort:"up"}:v!=="up"&&a.sort==="up"?{sort:""}:{})})),
+    plain?null:h("button.btn.bare2",{onclick(){openQuests()}},t("f_clear")),
+    plain?null:h("span.end",null,pickList(t("f_order"),["","name","xp",c?"up":null].filter(x=>x!==null).map(k=>[k,t("qo_"+(k||(a.q.trim()?"fit":"level")))]),a.sort,v=>go2({sort:v}))));
+  if(plain)return [head,bar,start()];
+  // what else goes by that name
+  const zones=(qs.zones||[]).length?h("div.chips",null,h("span",null,t("qs_zones")),qs.zones.map(z=>h("button.btn",{onclick(){openQuests({reg:z.k})}},N(z.name)))):null;
+  const people=(qs.who||[]).length?h("section.people",null,h("h2.sec",null,t("qs_who")),h("div.pgrid",null,qs.who.map(w=>h("button.person",{onclick(){openWho(whoRef(w))}},face(w.look,w.kind==="object"?"chest":"quest","m"),h("span",null,h("b",null,N(w.name)),h("small",null,w.place?N(w.place.zone):t("where_none")))))),qs.whoMore?h("p.lead",null,t("qs_whoMore",{n:nf(qs.whoMore)})):null):null;
+  const off=qs.off||a.all?h("p.offs",null,a.all?t("qs_offOn"):t(qs.off===1?"qs_off1":"qs_offn",{n:nf(qs.off)}),h("button.linkish",{onclick(){go2({all:!a.all})}},t(a.all?"qs_offHide":"qs_offShow"))):null;
+  let list;
+  if(!qs.rows.length)list=h("p.sum",null,t(qs.off?"qs_noneMe":"qs_none"));
+  else if(a.q.trim()||a.sort)list=h("ul.qlist.panel",null,qs.rows.map(q=>qRow(q,g?"zone":"")));
+  else{
+    const G=["log","ready","open","event","later","closed","done","off"];
+    list=G.filter(k=>qs.rows.some(q=>q.s===k)).map(k=>{const l=qs.rows.filter(q=>q.s===k),n=qs.count[k]||l.length,ul=h("ul.qlist",null,l.map(q=>qRow(q,g?"zone":"")));
+      return k==="done"&&!a.s?h("details.panel.qgroup",null,h("summary",null,h("b",null,t("qh_"+k)),h("span",null,nf(n))),ul):h("section.panel.qgroup",null,h("h2",null,h("b",null,t("qh_"+k)),h("span",null,nf(n))),ul)});
+  }
+  const more=qs.total>qs.rows.length?h("div.acts.mid2",null,h("button.btn",{onclick(){go2({max:qs.rows.length+200})}},t("qs_more",{n:nf(qs.total-qs.rows.length)}))):null;
+  const col=[off,list,more];
+  if(g&&g.area&&qs.pins)return [head,bar,h("div.qsplit",null,h("div",null,col),h("div.mapcol",null,bookMap(g,qs.pins)))];
+  return [head,bar,zones,people,(zones||people)&&qs.rows.length?h("h2.sec",null,t("quests")+" ("+nf(qs.total)+")"):null,col];
+  function start(){
+    const log=qs.rows.filter(q=>q.s==="log"),lv=c?c.level:0,far=r=>lv?Math.max(0,lv-r.hi,r.lo-lv):r.lo,by=(x,y)=>far(x)-far(y)||(x.ready+(x.log||0)?0:1)-(y.ready+(y.log||0)?0:1)||(lv?y.lo-x.lo:x.lo-y.lo)||N(x.name).localeCompare(N(y.name),lang);
+    const tile=r=>h("button.dcard.ztile",{class:lv&&far(r)>6?"far":"",onclick(){openQuests({reg:r.k})}},r.group==="inst"?view2({map:+r.k.slice(1),art:true}):h("img.art.zart",{src:r.area?`/map/${r.area}?${lang}`:`art/${r.k==="z25"?"fire":"sea"}.jpg`,alt:"",loading:"lazy",onerror(){this.onerror=null;this.src="art/forest.jpg"}}),
+      r.log?h("span.tags",null,h("b.star",null,t("qs_inlog",{n:r.log}))):null,
+      h("span.txt",null,h("b",null,N(r.name)),h("small",null,[r.lo?cap(t("lv",{x:r.hi>r.lo?r.lo+"–"+r.hi:r.lo})):"",known?t("qs_free",{n:nf(r.ready)}):qn(r.n)].filter(Boolean).join(", ")),known?h("span.bar2",{title:t("qs_doneof",{a:nf(r.done),n:nf(r.n)})},h("i",{"data-w":100*r.done/r.n})):null));
+    const row=r=>h("button.btn.cat",{onclick(){openQuests({reg:r.k})}},h("b",null,N(r.name)),h("small",null,known?t("qs_doneof",{a:nf(r.done),n:nf(r.n)}):qn(r.n)));
+    return [log.length?[h("h2.sec",null,t("qh_log")+" ("+log.length+")"),h("ul.qlist.panel",null,log.map(q=>qRow(q)))]:null,
+      QG.map(k=>{const l=qs.regs.filter(r=>r.group===k).sort(by);if(!l.length)return null;
+        if(k!=="zone"&&k!=="inst"&&k!=="city")return [h("h2.sec",null,t("qg_"+k)),h("div.cats",null,l.map(row))];
+        const near=lv&&k!=="city"?l.filter(r=>far(r)<=6||r.log):l,rest=l.filter(r=>!near.includes(r));
+        return [h("h2.sec",null,t("qg_"+k)),h("div.cards.zgrid",null,near.map(tile)),rest.length?h("details.far2",null,h("summary",null,t(k==="zone"?"qs_far":"qs_farI",{n:rest.length})),h("div.cards.zgrid",null,rest.map(tile))):null]})];
+  }
+}
+// all who have a quest in the zone, and what the quests in the log still need there
+function bookMap(z,pins){
+  const by=new Map(qs.rows.map(q=>[q.id,q])),SIGN={start:"!",rep:"!",later:"!",end:"?",wait:"?",do:""},UP="do later rep wait start end";
+  const make=big=>{
+    const e=h("div.zmap.qmap.bmap",{class:big?"big":"",role:"img","aria-label":t("mp_alt",{x:N(z.name)})},h("img",{src:`/map/${z.area}?${lang}`,alt:"",onerror(){this.remove();e.classList.add("bare")}}));
+    const lit=ids=>document.querySelectorAll(".qrow").forEach(r=>r.classList.toggle("lit",ids.includes(+r.dataset.id)));
+    for(const p of [...pins].sort((a,b)=>UP.indexOf(a.k)-UP.indexOf(b.k))){
+      const l=p.q.map(i=>by.get(i)).filter(Boolean);if(!l.length)continue;
+      const d=h("i",{class:p.k,"data-q":p.q.join(" "),onmouseenter(ev){lit(p.q);note(ev.currentTarget,N(p.name),l.slice(0,8).map(q=>h("div.nq",null,qMark(q),h("span",null,(q.level?`[${q.level}] `:"")+N(q.name)))).concat(l.length>8?h("div.nq",null,"…"):[]))},onmouseleave(){lit([]);tipHide()},onclick(){tipHide();l.length===1?openQuest(l[0].id):openWho(p.key)}},SIGN[p.k]);
+      d.style.left=p.x/10+"%";d.style.top=p.y/10+"%";e.append(d);
+    }
+    return e;
+  };
+  const kinds=["start","rep","later","end","wait","do"].filter(k=>pins.some(p=>p.k===k));
+  return [make(),h("p.key",null,kinds.map(k=>h("span",null,h("i",{class:k},SIGN[k]),t("qm_"+k))),h("button.linkish",{onclick(){big(N(z.name),make(true))}},t("mp_big"))),pins.length?null:h("p.lead",null,t("qm_none"))];
+}
+function big(title,map){
+  const d=h("dialog.map.huge",{onclose(){d.remove()},onclick(e){if(e.target===d)d.close()}},h("div",null,h("h2",null,title),map,h("div.acts",null,h("button.btn",{onclick(){d.close()}},t("close")))));
+  document.body.append(d);d.showModal();
+}
+// rows under the mouse show their pins
+document.addEventListener("mouseover",e=>{
+  const m=$(".mapcol .bmap");if(!m)return;const r=e.target.closest&&e.target.closest(".qsplit .qrow"),id=r&&r.dataset.id;
+  if(m.dataset.f===(id||""))return;m.dataset.f=id||"";const l=[...m.querySelectorAll("i")],on=id&&l.some(i=>i.dataset.q.split(" ").includes(id));
+  l.forEach(i=>{const x=on&&i.dataset.q.split(" ").includes(id);i.classList.toggle("dimmed",!!on&&!x);i.classList.toggle("hot",!!x)});
+});
+
+/* ---------------------------------------------------------------- one creature or thing */
+let wzone=0;
+function whoPage(){
+  const w=who,npc=w.kind==="npc",z=w.zones.find(x=>x.area===wzone)||w.zones[0],n=z?z.pins[0].pts.length/2:0;
+  const kind=w.rank===3?t("wh_boss"):w.rank===1?t("elite"):w.rank===2?t("wh_rareelite"):w.rank===4?t("wh_rare"):"",side=w.side==="AH"||w.side==="HA"?t("wh_both"):w.side==="A"?t("wh_ally"):w.side==="H"?t("wh_horde"):"";
+  const at=w.inst?h("button.linkish",{onclick(){go("dungeons",w.inst.inst)}},N(w.inst.name)):w.place?where(w.place):"";
+  const roles=["start","end","do","from"],gives=k=>w.quests.filter(q=>k==="start"?q.role.includes("start"):k==="end"?q.role.includes("end")&&!q.role.includes("start"):!q.role.includes("start")&&!q.role.includes("end"));
+  const kinds=x=>x.slot?null:x.kind==="quest"?t("wh_qitem"):x.kind==="mat"||x.kind==="recipe"?t("k_"+x.kind):null;
+  const sale=x=>loot(x,w.unit,"",h("small",null,[kinds(x),x.price?money(x.price):x.reals?t("realsS",{n:x.reals}):"",x.st?t("rep",{x:N(x.of),r:t("st")[x.st-1]}):""].filter(Boolean).join(", ")));
+  const loot2=x=>loot(x,w.unit,"",kinds(x)?h("small",null,kinds(x)):null);
+  const left=[["start","wh_gives"],["end","wh_takes"],["do","wh_need"]].map(([k,l])=>{const x=gives(k);return x.length?h("section.panel.qgroup",null,h("h2",null,h("b",null,t(l)),h("span",null,x.length)),qList(x.map(q=>({...q,mine:k==="start",role:q.role.filter(r=>r!==k)})))):null}).concat(
+    w.sells.length?h("section.panel.qgroup",null,h("h2",null,h("b",null,t("wh_sells")),h("span",null,w.sells.length)),h("ul",null,w.sells.map(sale))):null,
+    w.drops.length?h("section.panel.qgroup",null,h("h2",null,h("b",null,t(npc?"wh_drops":"wh_holds")),h("span",null,w.drops.length+(w.more||0))),h("ul",null,w.drops.map(loot2)),w.more?h("p.lead",null,t("wh_more",{n:w.more})):null):null).filter(Boolean);
+  const right=[w.closed?h("p.notice.gap",null,t("closedS",{x:N(w.closed)})):null,z?h("div.qmapbox",null,w.zones.length>1?h("div.seg.zones",{role:"group","aria-label":t("mp_zones")},w.zones.slice(0,8).map(x=>h("button",{"aria-pressed":x===z,onclick(){wzone=x.area;const m=$(".main").scrollTop;draw();$(".main").scrollTop=m}},N(x.name)))):h("h3.zn",null,h("button.linkish",{onclick(){openQuests({reg:"z"+z.area})}},N(z.name))),
+      zoneMap(z.area,z.name,[{name:w.name,one:n===1,pts:z.pins[0].pts}]),h("p.key",null,n>1?h("span",null,t("mp_n",{n})):null,h("button.linkish",{onclick(){openQuests({reg:"z"+z.area})}},t("wh_zone",{x:N(z.name)})))):null,
+    w.inst?h("div.qinst",null,h("button.dcard",{onclick(){go("dungeons",w.inst.inst)}},view2(w.inst),h("span.txt",null,h("b",null,N(w.inst.name)),h("small",null,levels(w.inst))))):null].filter(Boolean);
+  return [hero(w.inst?SCENE[w.inst.map]||"keep":z?"forest":"ruins",[h("div.who",null,face(w.look,!npc?"chest":gives("start").length||gives("end").length?"quest":"boss","xl"),h("div",null,h("h1",null,N(w.name)),w.title?h("p.wtitle",null,"‹"+N(w.title)+"›"):null,
+      h("p.sub",null,[npc&&w.lo?cap(t("lv",{x:w.hi>w.lo?w.lo+"–"+w.hi:w.lo})):npc?"":t("wh_object"),kind,side,at].filter(Boolean).flatMap((x,k)=>k?[", ",x]:[x])),
+      ))],h("div.right",null,h("a",{href:`https://www.wowhead.com/${lang==="de"?"forever/de":"forever"}/${npc?"npc":"object"}=${w.id}`,target:"_blank",rel:"noreferrer"},t("wowhead"))),w.inst),
+    left.length&&right.length?h("div.qgrid",null,h("div",null,left),h("div",null,right)):left.length||right.length?h("div",null,left,right):h("p.lead.gap",null,t("wh_nothing"))];
+}
+
 /* ---------------------------------------------------------------- one quest */
 const QM={start:"!",end:"?"};
-function questMap(z){
-  const e=h("div.zmap.qmap",{role:"img","aria-label":t("mp_alt",{x:N(z.name)})},h("img",{src:`/map/${z.area}?${lang}`,alt:"",onerror(){this.remove();e.classList.add("bare")}}));
+function questMap(z,large){
+  const e=h("div.zmap.qmap",{class:large?"big":"",role:"img","aria-label":t("mp_alt",{x:N(z.name)})},h("img",{src:`/map/${z.area}?${lang}`,alt:"",onerror(){this.remove();e.classList.add("bare")}}));
   const spots=k=>new Set(z.pins.filter(p=>p.k===k).flatMap(p=>p.pts.map((v,i)=>i%2?"":p.pts[i]+","+p.pts[i+1])).filter(Boolean)),both=new Set([...spots("start")].filter(x=>spots("end").has(x)));
   for(const p of z.pins)for(let i=0;i+1<p.pts.length;i+=2){
-    const d=h("i",{class:p.k+(both.has(p.pts[i]+","+p.pts[i+1])?" pair":""),title:N(p.name)},p.k==="do"?String(p.n):QM[p.k]);d.style.left=p.pts[i]/10+"%";d.style.top=p.pts[i+1]/10+"%";e.append(d);
+    const d=h("i",{class:p.k+(both.has(p.pts[i]+","+p.pts[i+1])?" pair":""),...noted(N(p.name),h("div",null,t(p.k==="do"?"qm_goal":p.k==="start"?"qp_start":"qp_end",{n:p.n})+` (${nf(p.pts[i]/10,1)} / ${nf(p.pts[i+1]/10,1)})`))},p.k==="do"?String(p.n):QM[p.k]);d.style.left=p.pts[i]/10+"%";d.style.top=p.pts[i+1]/10+"%";e.append(d);
   }
   return e;
 }
 let qzone=0;
 function whoCard(w,role,k){
-  const at=w.inst?N(w.inst.name)+(w.inst.boss&&w.inst.boss.kind==="boss"?"":""):w.place?where(w.place):t("where_none");
-  const lv=w.lo?t("lv",{x:w.hi>w.lo?w.lo+"–"+w.hi:w.lo}):"";
-  return h("div.who2",{class:k||""},w.kind==="item"?h("span",{...hover(w.id),tabindex:0},ico(w.id,w.q,w.slot||"any","l")):face(w.look,w.kind==="object"?"chest":k==="do"?"boss":"quest","m"),
-    h("div",null,role?h("span.role",null,role):null,w.kind==="item"?h("button.linkish",{class:"q"+w.q,...hover(w.id),onclick(){open(w.id)}},N(w.name)):h("b",null,N(w.name)),w.title?h("small.tt",null,"‹"+N(w.title)+"›"):null,
+  const at=w.inst?N(w.inst.name):w.place?where(w.place):t("where_none");
+  const lv=w.lo?t("lv",{x:w.hi>w.lo?w.lo+"–"+w.hi:w.lo}):"",on=()=>openWho(whoRef(w));
+  return h("div.who2",{class:k||""},w.kind==="item"?h("span",{...hover(w.id),tabindex:0},ico(w.id,w.q,w.slot||"any","l")):h("button.linkish",{tabindex:-1,"aria-label":N(w.name),onclick:on},face(w.look,w.kind==="object"?"chest":k==="do"?"boss":"quest","m")),
+    h("div",null,role?h("span.role",null,role):null,w.kind==="item"?h("button.linkish",{class:"q"+w.q,...hover(w.id),onclick(){open(w.id)}},N(w.name)):h("button.linkish.nm2",{onclick:on},N(w.name)),w.title?h("small.tt",null,"‹"+N(w.title)+"›"):null,
       h("small",null,[w.kind==="item"?(role?t("q_isitem"):""):w.inst?h("button.linkish",{onclick(){go("dungeons",w.inst.inst)}},at):at,lv&&w.kind==="npc"&&k==="do"?", "+lv:"",w.rank===1||w.rank===2?", "+t("elite"):"",w.chance?", "+t("chance",{p:pc(w.chance)}):"",w.role==="vendor"?", "+t("f_vendor"):""])));
 }
+// the rest of a long list opens with a click
+const few=(l,n,more,f)=>[l.slice(0,n).map(f),l.length>n||more?h("details.rest",null,h("summary",null,t("qp_more",{n:l.length-n+(more||0)})),h("div.sources",null,l.slice(n).map(f),more?h("small",null,t("qp_more2",{n:more})):null)):null];
+// words the data lacks come from Wowhead, one quest at a time
+const words=new Map();
+async function wordsOf(kind,id){const k=lang+kind+id;if(!words.has(k)){const r=await api(`wowhead?kind=${kind}&id=${id}`);if(!r.text&&!r.name)return {};words.set(k,r)}return words.get(k)}
+const spellName=id=>{const e=h("a",{href:`https://www.wowhead.com/${lang==="de"?"forever/de":"forever"}/spell=${id}`,target:"_blank",rel:"noreferrer"},t("qp_spell"));wordsOf("spell",id).then(r=>{if(r.name)e.textContent=r.name}).catch(()=>{});return e};
 function questPage(){
-  const q=quest,i=q.chain.findIndex(x=>x.id===q.id),n=q.chain.length,ins=q.insts[0],sc=ins?SCENE[ins.map]:"forest";
+  const q=quest,i=q.chain.findIndex(x=>x.id===q.id),n=q.chain.length,ins=q.insts[0],sc=ins?SCENE[ins.map]:"forest",c=me();
   const kind=I18N[lang]["q_kind"+q.kind],goalStep=q.goal&&q.chain[n-1];
   const zs=q.zones,z=zs.find(x=>x.area===qzone)||zs[0];
   const st=q.s==="done"?"ok":q.s==="log"?"log":q.s==="open"?"open":"";
   // progress: what the game says if the quest is in the log, else what is in the bags
   const pr=q.prog&&q.prog.length===q.objs.length?q.prog:null,rows=q.objs.map((o,k)=>{
-    const p=pr&&pr[k],need=p?p.need:o.n,have=p?p.have:o.kind==="item"&&real()?Math.min(o.have,o.n):null,ok=q.s==="done"||have!==null&&have>=need;
-    const verb=t(o.kind==="item"?"o_get":o.role==="talk"?"o_talk":o.kind==="object"?"o_use":"o_kill");
-    return h("li.obj",{class:ok?"ok":""},h("span.no",null,ok?"✓":String(k+1)),h("div",null,o.kind!=="item"?null:h("div.obh",null,h("span",null,verb+" "),o.kind==="item"?h("button.linkish",{class:"q"+o.q,...hover(o.id),onclick(){open(o.id)}},(o.n>1?o.n+"× ":"")+N(o.name)):null),
-      o.kind==="item"?null:h("div.sources",null,whoCard(o,verb+(o.n>1?" "+o.n+"×":""),"do")),
+    const p=pr&&pr[k],need=p?p.need:o.n,have=p?p.have:o.kind==="item"&&real()?Math.min(o.have,o.n):null,ok=q.s==="done"||have!==null&&have>=need,given=q.give&&o.kind==="item"&&q.give.id===o.id;
+    const verb=t(given?"o_bring":o.kind==="item"?"o_get":o.role==="talk"?"o_talk":o.kind==="object"?"o_use":"o_kill");
+    return h("li.obj",{class:ok?"ok":""},h("span.no",null,ok?"✓":String(k+1)),h("div",null,o.kind!=="item"?null:h("div.obh",null,h("span",null,verb+" "),h("button.linkish",{class:"q"+o.q,...hover(o.id),onclick(){open(o.id)}},(o.n>1?o.n+"× ":"")+N(o.name))),
+      o.note?h("div.obh",null,o.name.en?h("b",null,N(o.name)):t("qp_asTask"),o.n>1?` (${o.n}×)`:""):o.kind==="item"?null:h("div.sources",null,whoCard(o,verb+(o.n>1?" "+o.n+"×":""),"do")),
       have!==null&&q.s!=="done"&&(need>1||p)?meter(have,need,`${nf(have)} / ${nf(need)}`,"rep"):null,
-      o.kind==="item"&&(o.from||[]).length?h("div.sources",null,o.from.slice(0,4).map(w=>whoCard(w,"","do"))):null))});
+      given?h("small.soft",null,t("qp_given")):o.kind==="item"&&(o.from||[]).length?h("div.sources",null,few(o.from,4,o.more,w=>whoCard(w,"","do"))):null))});
   if(q.go)rows.push(h("li.obj",null,h("span.no",null,String(q.objs.length+1)),h("div",null,h("div.obh",null,h("b",null,N(q.go))))));
   if(!pr&&q.prog)rows.push(...q.prog.filter(p=>p.text||p.need>1).map(p=>h("li.obj",{class:p.have>=p.need?"ok":""},h("span.no",null,p.have>=p.need?"✓":"•"),h("div",null,p.text?h("div.obh",null,p.text):null,meter(p.have,p.need,`${nf(p.have)} / ${nf(p.need)}`,"rep")))));
-  const reward=(l,k)=>l.length?[h("h3",null,t(k)),h("ul.rewards",null,l.map(x=>h("li",{class:x.gain&&!x.beaten?"up":""},named(x,h("small",null,x.gain&&!x.beaten?h("span.gain",null,"+"+nf(x.gain.v,1)+" "+unit(q.unit)):t("slot")[x.slot]||"")),x.slot?plus(x.id,listed(x.id),N(x.name),true):null)))]:null;
-  const next=q.now&&q.now!==q.id&&q.chain.find(x=>x.id===q.now);
-  return [hero(sc||"forest",[h("div.who",null,h("span.qmark",{class:st,"aria-hidden":"true"},q.s==="log"?"?":"!"),h("div",null,h("h1",null,N(q.name)),
-        h("p.sub",null,[cap(t("lv",{x:q.level})),q.min>1&&q.min<q.level?t("q_from",{n:q.min}):"",kind||"",ins?N(ins.name):""].filter(Boolean).join(", ")),
-        h("p.big",{class:"s"+st},t("qs_"+q.s))))],h("div.right",null,n>1?h("p.step",null,t("qp_step",{a:i+1,b:n})):null,h("a",{href:`https://www.wowhead.com/${lang==="de"?"forever/de":"forever"}/quest=${q.id}`,target:"_blank",rel:"noreferrer"},t("wowhead"))),ins),
-    next?h("p.notice.gap",null,t(q.chain.indexOf(next)>i?"qp_on":"qp_now"),questLink(next.id,next.name,q.goal||q.id)):null,
+  const reward=(l,k)=>l.length?[h("h3",null,t(k)),h("ul.rewards",null,l.map(x=>h("li",{class:x.gain&&!x.beaten?"up":""},named(x,h("small",null,x.n>1?x.n+"× ":"",x.gain&&!x.beaten?h("span.gain",null,"+"+nf(x.gain.v,1)+" "+unit(q.unit)):t("slot")[x.slot]||"")),x.slot?plus(x.id,listed(x.id),N(x.name),true):null)))]:null;
+  const next=q.now&&q.now!==q.id&&q.chain.find(x=>x.id===q.now),can=q.can,why=["event","closed","off"].includes(can.s)?qWhy(can):null;
+  // conditions, each with a tick if it is met
+  const cond=[],ql=(l,g)=>l.map((x,k)=>[k?", ":"",h("button.linkish",{class:x.s==="done"?"had":"",onclick(){openQuest(x.id,g)}},N(x.name))]);
+  const add=(s,...x)=>cond.push(h("li",{class:s},x));
+  for(const x of q.reqs)add(x.s,x.k==="level"?t("level",{n:x.n}):x.k==="rep"?[t("rep",{r:t("st")[x.n-1],x:N(x.name)}),x.s==="miss"&&x.mask?", "+t("rep_have",{n:nf(x.mask-(x.h||0))}):""]:x.n>1?t("skill",{x:N(x.name),n:x.n}):t("skill0",{x:N(x.name)}));
+  if(q.before)add(q.s==="done"||q.before.every(x=>x.s==="done")?"ok":"miss",h("span",null,t(q.before.length>1?"qc_beforeN":"qc_before")+" "),ql(q.before,q.id));
+  if(q.any)add(q.s==="done"||q.any.some(x=>x.s==="done")?"ok":"miss",h("span",null,t(q.any.length>1?"qc_any":"qc_before")+" "),ql(q.any,q.id));
+  if(q.side)add(c?can.why==="faction"?"miss":"ok":"unknown",t(q.side===1?"qc_ally":"qc_horde"));
+  if(q.classes)add(c?can.why==="class"?"miss":"ok":"unknown",t("qc_only",{x:q.classes.map(x=>t("cls")[x]).filter(Boolean).join(", ")}));
+  if(q.races&&q.races.length){const x=[...new Set(q.races.map(x=>t("races")[x]).filter(Boolean))];if(x.length)add(c?can.why==="race"?"miss":"ok":"unknown",t("qc_only",{x:x.join(", ")}))}
+  if(q.cost)add("unknown",t("qc_cost",{x:money(q.cost)}));
+  const facts=[q.with?h("li",null,h("span",null,t("qc_with")+" "),ql(q.with)):null,q.hint?h("li",null,h("span",null,t("qc_hint")+" "),ql(q.hint)):null,q.not?h("li",null,h("span",null,t("qc_not")+" "),ql(q.not)):null,q.again?h("li",null,t(q.again==="weekly"?"qc_weekly":"qc_again")):null].filter(Boolean);
+  // the task in words
+  const own=q.text&&(lang==="en"||q.text.de!==q.text.en),task=h("div.scroll2",{hidden:!q.text},h("h2",null,t("qp_task")),h("p",null,q.text?N(q.text).replace(/\$B/g," "):""));
+  if(!own)wordsOf("quest",q.id).then(r=>{if(r.text){task.lastChild.textContent=r.text;task.hidden=false}}).catch(()=>{});
+  const branch=(l,d)=>l.map(b=>h("li.branch",null,h("ol",null,b.run.map(x=>h("li",{class:x.s==="done"?"ok":""},h("span.no",null,x.s==="done"?"✓":""),h("button.linkish",{onclick(){openQuest(x.id)}},N(x.name)),h("small",null,x.start&&x.start[0]&&x.start[0].place?N(x.start[0].place.zone):"")))),b.next?h("ul",null,branch(b.next,d+1)):null));
+  return [hero(sc||"forest",[h("div.who",null,h("span.qmark",{class:can.s==="later"||can.s==="off"||can.s==="closed"||can.s==="event"?"grey":q.again&&can.s==="ready"?"blue":st,"aria-hidden":"true"},q.s==="log"?"?":"!"),h("div",null,h("h1",null,N(q.name)),
+        h("p.sub",null,[q.level?cap(t("lv",{x:q.level})):"",q.min>1&&q.min<q.level?t("q_from",{n:q.min}):"",kind||"",ins?N(ins.name):q.zone?h("button.linkish",{onclick(){openQuests({reg:q.reg})}},N(q.zone)):""].filter(Boolean).flatMap((x,k)=>k?[", ",x]:[x])),
+        h("p.big",{class:"s"+st},can.s==="ready"?t(q.again?"qs1_again":"qs1_ready"):can.s==="open"||can.s==="log"||can.s==="done"?t("qs_"+q.s):why||t("qs1_"+can.s))))],h("div.right",null,n>1?h("p.step",null,t("qp_step",{a:i+1,b:n})):null,h("a",{href:`https://www.wowhead.com/${lang==="de"?"forever/de":"forever"}/quest=${q.id}`,target:"_blank",rel:"noreferrer"},t("wowhead"))),ins),
+    next&&can.s!=="off"?h("p.notice.gap",null,t(q.chain.indexOf(next)>i?"qp_on":"qp_now"),questLink(next.id,next.name,q.goal||q.id)):null,
     h("div.qgrid",null,
-      h("div",null,
-        q.text?h("div.scroll2",null,h("h2",null,t("qp_task")),h("p",null,N(q.text).replace(/\$B/g," ")),q.reqs.some(x=>x.s==="miss")?h("ul.need",null,q.reqs.filter(x=>x.s==="miss").map(x=>h("li",null,x.k==="level"?t("level",{n:x.n}):x.k==="rep"?t("rep",{r:t("st")[x.n-1],x:N(x.name)})+(x.mask?", "+t("rep_have",{n:nf(x.mask-(x.h||0))}):""):x.n>1?t("skill",{x:N(x.name),n:x.n}):t("skill0",{x:N(x.name)})))):null):null,
+      h("div",null,task,
         h("div.panel",null,h("ol.steps",null,
-          q.start.length?h("li.obj.edge",{class:q.s==="log"||q.s==="done"?"ok":""},h("span.no.qm",null,"!"),h("div",null,h("div.obh",null,h("b",null,t("qp_start"))),h("div.sources",null,q.start.map(w=>whoCard(w,"","start"))))):null,
+          h("li.obj.edge",{class:q.s==="log"||q.s==="done"?"ok":""},h("span.no.qm",null,"!"),h("div",null,h("div.obh",null,h("b",null,t("qp_start"))),q.start.length?h("div.sources",null,few(q.start,4,0,w=>whoCard(w,"","start"))):h("small.soft",null,t("qp_nostart")),
+            q.give&&!q.objs.some(o=>o.kind==="item"&&o.id===q.give.id)?h("div.give",null,h("small",null,t("qp_give")),h("button.linkish",{class:"q"+q.give.q,...hover(q.give.id),onclick(){open(q.give.id)}},ico(q.give.id,q.give.q,q.give.slot||"any","s"),N(q.give.name))):null)),
           rows,
-          q.end.length?h("li.obj.edge",{class:q.s==="done"?"ok":""},h("span.no.qm",null,"?"),h("div",null,h("div.obh",null,h("b",null,t("qp_end"))),h("div.sources",null,q.end.map(w=>whoCard(w,"","end"))))):null)),
-        q.rewards.length||q.choices.length||q.money||q.xp?h("div.panel.gifts",null,reward(q.choices,"qp_choice"),reward(q.rewards,"qp_get"),!q.rewards.length&&!q.choices.length?h("h3",null,t("qp_get")):null,q.money||q.xp?h("p",null,[q.xp?t("qp_xp",{n:nf(q.xp)}):"",q.money?money(q.money):""].filter(Boolean).join(", ")):null):null),
+          (q.need||[]).map(o=>h("li.obj.help",null,h("span.no",null,"+"),h("div",null,h("div.obh",null,h("span",null,t("qp_need")+" "),h("button.linkish",{class:"q"+o.q,...hover(o.id),onclick(){open(o.id)}},N(o.name))),(o.from||[]).length?h("div.sources",null,few(o.from,3,o.more,w=>whoCard(w,"","do"))):null))),
+          h("li.obj.edge",{class:q.s==="done"?"ok":""},h("span.no.qm",null,"?"),h("div",null,h("div.obh",null,h("b",null,t("qp_end"))),q.end.length?h("div.sources",null,few(q.end,4,0,w=>whoCard(w,"","end"))):h("small.soft",null,t("qp_noend"))))),
+        ),
+        q.rewards.length||q.choices.length||q.money||q.xp||q.rep||q.spells?h("div.panel.gifts",null,reward(q.choices,"qp_choice"),reward(q.rewards,"qp_get"),!q.rewards.length&&!q.choices.length?h("h3",null,t("qp_get")):null,
+          q.money||q.xp?h("p",null,[q.xp?t("qp_xp",{n:nf(q.xp)}):"",q.money?money(q.money):""].filter(Boolean).join(", ")):null,
+          q.rep?h("ul.reps",null,q.rep.map(x=>h("li",null,h("b",{class:x.n<0?"neg":""},(x.n>0?"+":"")+nf(x.n)),N(x.name),x.cap?h("small",null,t("qp_cap",{r:t("st")[x.cap-1]})):null))):null,
+          q.spells?h("p",null,t("qp_learn")+" ",q.spells.map((x,k)=>[k?", ":"",spellName(x)])):null):null),
       h("div",null,
+        cond.length||facts.length?h("div.panel.cond",null,h("h2",null,t("qc_head")),cond.length?h("ul",null,cond):null,facts.length?h("ul.facts",null,facts):null):null,
         z?h("div.qmapbox",null,zs.length>1?h("div.seg.zones",{role:"group","aria-label":t("mp_zones")},zs.map(x=>h("button",{"aria-pressed":x===z,onclick(){qzone=x.area;const m=$(".main").scrollTop;draw();$(".main").scrollTop=m}},N(x.name)))):h("h3.zn",null,N(z.name)),questMap(z),
-          h("p.key",null,z.pins.some(p=>p.k==="start")?h("span",null,h("i.start",null,"!"),t("qp_start")):null,z.pins.some(p=>p.k==="do")?h("span",null,h("i.do",null,"1"),t("qp_do")):null,z.pins.some(p=>p.k==="end")?h("span",null,h("i.end",null,"?"),t("qp_end")):null)):null,
+          h("p.key",null,z.pins.some(p=>p.k==="start")?h("span",null,h("i.start",null,"!"),t("qp_start")):null,z.pins.some(p=>p.k==="do")?h("span",null,h("i.do",null,"1"),t("qp_do")):null,z.pins.some(p=>p.k==="end")?h("span",null,h("i.end",null,"?"),t("qp_end")):null,h("button.linkish",{onclick(){big(N(z.name),questMap(z,true))}},t("mp_big")))):null,
         q.insts.length?h("div.qinst",null,q.insts.map(d=>h("button.dcard",{onclick(){go("dungeons",d.inst)}},view2(d),h("span.txt",null,h("b",null,N(d.name)),h("small",null,[d.zone?N(d.zone):"",levels(d)].filter(Boolean).join(", ")))))):null,
         n>1||q.next.length?h("div.panel.story",null,h("h2",null,goalStep?t("qp_way",{x:N(goalStep.name)}):t("qp_chain")),h("ol",null,q.chain.map((x,k)=>h("li",{class:(x.s==="done"?"ok ":x.id===q.now?"now ":"")+(x.id===q.id?"here":"")},h("span.no",null,x.s==="done"?"✓":String(k+1)),h("button.linkish",{"aria-current":x.id===q.id,onclick(){if(x.id!==q.id)openQuest(x.id,q.goal||(k<i?q.id:0))}},N(x.name)),h("small",null,x.id===q.now?t(x.s==="log"?"qp_inlog":"qp_next"):x.start&&x.start[0]&&x.start[0].place&&x.s!=="done"?N(x.start[0].place.zone):"")))),
-          q.next.length?[h("h3",null,t("qp_after")),h("ul",null,q.next.map(x=>h("li",null,questLink(x.id,x.name))))]:null):null))];
+          q.next.length?[h("h3",null,t("qp_after")),h("ul.tree",null,branch(q.next,0))]:null):null))];
 }
 
 /* ---------------------------------------------------------------- whole list */
@@ -1166,7 +1375,7 @@ function livePage(){
 }
 
 // the search field from anywhere: the glass at the top, or Ctrl+K
-async function toFind(){if(solo)return;if(view!=="home"&&view!=="goals")await go("goals",null,null);const i=$(".find input");if(i){i.focus();i.select()}}
+async function toFind(){if(solo)return;const q=$(".qfind input");if(q){q.focus();q.select();return}if(view!=="home"&&view!=="goals")await go("goals",null,null);const i=$(".find input");if(i){i.focus();i.select()}}
 addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();toFind()}});
 // the popout and the app show upgrades for the same specialization
 addEventListener("storage",e=>{if(e.key!=="gcLo"||!S)return;const k=loOf(S.char);if(k!==lo){lo=k;load()}});
@@ -1206,7 +1415,7 @@ es.onmessage=async e=>{
     clearTimeout(namesT);
     let n=0;
     const calm=async()=>{
-      const f=document.activeElement,typing=f?.tagName==="INPUT"&&!f.closest(".find"),choosing=f?.tagName==="SELECT"&&n<8,reading=tipFor&&n<2;n++;
+      const f=document.activeElement,typing=f?.tagName==="INPUT"&&!f.closest(".find,.qfind"),choosing=f?.tagName==="SELECT"&&n<8,reading=tipFor&&n<2;n++;
       if(typing||choosing||reading){namesT=setTimeout(calm,1500);return}
       const was=opened();await load();reopen(was);
     };

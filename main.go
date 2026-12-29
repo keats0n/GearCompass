@@ -56,6 +56,7 @@ type App struct {
 	restart  bool // the game must be restarted to see new addon files
 	lastData []byte
 	names    *names
+	seeking  bool // looking up names and places at Wowhead
 	art      art
 	live     Live
 	game     bool                // the game's window is there
@@ -208,6 +209,7 @@ func (a *App) refresh() {
 		a.dataErr = err.Error()
 	} else {
 		db.addNames(a.names.got)
+		db.finds = old.finds
 		a.db = db
 		if addonInstalled(a.cfg.WowDir) {
 			installAddon(a.cfg.WowDir, db.indexLua())
@@ -513,8 +515,18 @@ func (a *App) routes(port string) http.Handler {
 			v.onList(e)
 		}
 		v.Farm = a.db.farmOf(c, id)
+		v.Quests = a.db.itemQuests(c, id)
+		for i := range v.Ways {
+			w := &v.Ways[i]
+			k := map[bool]string{true: "o", false: "n"}[w.Kind == "obj"] + strconv.Itoa(w.ID)
+			// a boss that is a group goes by the name of the fight and has no page
+			if (w.T == "vendor" || w.T == "drop") && w.ID != 0 && a.db.book().fold[k] != "" && a.db.whoName(k).En == w.Name.En {
+				w.Who = k
+			}
+		}
 		return v
 	})
+	m.HandleFunc("GET /api/wowhead", a.serveWowhead)
 	get("/api/search", func(r *http.Request) any {
 		q := r.URL.Query()
 		c := a.char(q.Get("char"))
@@ -541,7 +553,15 @@ func (a *App) routes(port string) http.Handler {
 			}
 			out = append(out, h)
 		}
-		return map[string]any{"hits": out, "total": total}
+		res := map[string]any{"hits": out, "total": total}
+		if s := strings.TrimSpace(q.Get("q")); len(s) > 1 && !strings.Contains(s, "item=") {
+			l := a.db.questList(c, nil, QuestAsk{Q: s, Max: 6, De: a.cfg.Lang == "de"})
+			for i := range l.Rows {
+				l.Rows[i].Items = nil
+			}
+			res["quests"], res["questTotal"], res["who"], res["whoMore"] = l.Rows, l.Total, l.Who, l.WhoMore
+		}
+		return res
 	})
 	get("/api/instances", func(r *http.Request) any {
 		c := a.char(r.URL.Query().Get("char"))
@@ -687,7 +707,16 @@ func (a *App) routes(port string) http.Handler {
 		lo := chosen(r, c)
 		return map[string]any{"items": a.db.quick(c, lo.r), "unit": unit(lo), "money": c.Money, "scanned": len(c.Scanned) > 0}
 	})
-	view("/api/quest", func(r *http.Request) any {
+	seek := func(f func(r *http.Request) any) func(r *http.Request) any { // looks up who has no name or place
+		return func(r *http.Request) any {
+			a.db.lack = map[string]bool{}
+			v := f(r)
+			a.seek(a.db.lack)
+			a.db.lack = nil
+			return v
+		}
+	}
+	view("/api/quest", seek(func(r *http.Request) any {
 		q := r.URL.Query()
 		c := a.char(q.Get("char"))
 		var rt *Rater
@@ -698,7 +727,29 @@ func (a *App) routes(port string) http.Handler {
 			return v
 		}
 		return map[string]string{"error": "gone"}
+	}))
+	view("/api/quests", func(r *http.Request) any {
+		q := r.URL.Query()
+		c := a.char(q.Get("char"))
+		var rt *Rater
+		if c != nil {
+			rt = chosen(r, c).r
+		}
+		return a.db.questList(c, rt, QuestAsk{Q: q.Get("q"), Reg: q.Get("reg"), Kind: q.Get("kind"), S: q.Get("s"), Lo: atoi(q.Get("lvlo")), Hi: atoi(q.Get("lvhi")), Gear: q.Get("gear"), Sort: q.Get("sort"),
+			All: q.Get("all") != "", Max: min(9999, max(atoi(q.Get("max")), 1)), De: a.cfg.Lang == "de"})
 	})
+	view("/api/who", seek(func(r *http.Request) any {
+		q := r.URL.Query()
+		c := a.char(q.Get("char"))
+		var rt *Rater
+		if c != nil {
+			rt = chosen(r, c).r
+		}
+		if v := a.db.whoView(c, rt, q.Get("key")); v != nil {
+			return v
+		}
+		return map[string]string{"error": "gone"}
+	}))
 	view("/api/bis", func(r *http.Request) any {
 		q := r.URL.Query()
 		c := a.char(q.Get("char"))
@@ -1143,6 +1194,7 @@ func main() {
 	a.hist, a.places = loadHistory(*dir), loadPlaces(*dir)
 	a.names = loadNames(*dir)
 	db.addNames(a.names.got)
+	db.finds = loadFinds(*dir)
 	if a.cfg.WowDir == "" || !isDir(a.cfg.WowDir) {
 		a.cfg.WowDir = detectWow()
 	}

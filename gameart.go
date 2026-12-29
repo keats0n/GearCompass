@@ -75,6 +75,14 @@ type gQuestInfo struct {
 	Start []string            `json:"s"`
 	End   []string            `json:"e"`
 	From  map[string][]string `json:"from"`
+	Give  int                 `json:"give"` // the item handed out at the start
+	Need  []int               `json:"need"` // items that help on the way
+	Ex    []int               `json:"ex"`   // quests it rules out
+	Par   int                 `json:"par"`  // the quest it is a part of
+	Grp   []int               `json:"grp"`  // quests that belong together
+	Sk    []int               `json:"sk"`   // profession and skill
+	Rmin  []int               `json:"rmin"` // faction and least reputation
+	Rmax  []int               `json:"rmax"` // faction and the reputation that is too much
 	Go    *struct {
 		N string           `json:"n"`
 		S map[string][]int `json:"s"`

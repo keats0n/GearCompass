@@ -28,6 +28,9 @@ type Name struct {
 	De string `json:"de"`
 }
 
+// blank: nothing but a number is known
+func (n Name) blank() bool { return n.En == "" || n.En == "?" || n.En[0] == '#' && atoi(n.En[1:]) > 0 }
+
 func nm(en, de string) Name {
 	if de == "" {
 		de = en
@@ -153,6 +156,7 @@ type fThing struct {
 	Map      int       `json:"map"`
 	Lfg      int       `json:"lfg"`
 	Instance any       `json:"instance"`
+	Parent   int       `json:"parent"`
 }
 type fBoss struct {
 	Creatures []int       `json:"creatures"`
@@ -209,6 +213,11 @@ type fQuest struct {
 	Choices     [][]int  `json:"choices"`
 	Money       int      `json:"money"`
 	XP          int      `json:"xp"`
+	Category    int      `json:"category"`
+	LeadsIn     []int    `json:"leads_in"` // quests that only point here
+	Spells      []int    `json:"spells"`   // what it teaches
+	Cost        int      `json:"cost"`
+	Reset       string   `json:"reset"`
 }
 type questFile struct {
 	Quests  map[string]*fQuest `json:"quests"`
@@ -216,6 +225,8 @@ type questFile struct {
 	Npcs    map[string]*fThing `json:"npcs"`
 	Objects map[string]*fThing `json:"objects"`
 	Items   map[string]*fThing `json:"items"`
+
+	Categories map[string]*fThing `json:"categories"`
 }
 type fFaction struct {
 	ID      int     `json:"id"`
@@ -340,9 +351,13 @@ type DB struct {
 	craftGone map[int]*Name
 	twin      map[int]int // old item -> the one of the same name that took its place
 	wanted    map[string]bool
-	questsIn  map[int][]int      // instance map -> quests with rewards
-	after     map[int][]int      // quest -> quests it opens up
-	miss      map[nameKey]string // collects names without a German one while a view is made
+	questsIn  map[int][]int // instance map -> quests with rewards
+	after     map[int][]int // quest -> quests it opens up
+	qbook     *questBook
+	finds     map[string]sighting // looked up at Wowhead: names and places the data lacks
+	lack      map[string]bool     // collects who has no name or place while a page is made
+	leads     map[int][]int       // quest -> the quests it only points to
+	miss      map[nameKey]string  // collects names without a German one while a view is made
 }
 type bossItem struct {
 	id     int
@@ -1094,6 +1109,12 @@ func (d *DB) thing(obj bool, id int) (Name, *Place, *gNpc) {
 				}
 			}
 		}
+	}
+	if f := map[bool]map[string]*farmNpc{false: guide().Npcs, true: guide().Objects}[obj][k]; f != nil && n.En == "" {
+		if de == "" {
+			de = f.De
+		}
+		n = nm(f.N, de)
 	}
 	if n.En == "" {
 		n = nm("#"+k, "")

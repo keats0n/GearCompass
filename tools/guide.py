@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Builds data/guide.json.gz: maps, routes, rooms and pictures of the dungeons, and all about the quests
-that gear needs. Sources are read as text, nothing of them is run.
+"""Builds data/guide.json.gz: maps, routes, rooms and pictures of the dungeons, and all about the quests. Sources are read as text, nothing of them is run.
 usage: guide.py <kb> <ForeverDungeonRoutes> <classic-db>
  kb: see prep.py (QuestieDB in qdb, wow-listfile in lfdata)
  ForeverDungeonRoutes: github.com/Checkov23/ForeverDungeonRoutes (GPL-3.0-or-later). Routes, rooms, places of the
@@ -168,7 +167,7 @@ qq, qn, qo, qi = questie('foreverQuestDB', 'questData'), questie('foreverNpcDB',
 dq, dn, dob = german('Quests'), german('Npcs'), german('Objects')
 quests = qd['quests']
 want = {str(s['id']) for x in ('items', 'recipes', 'ritems', 'materials') for i in gear[x].values() for s in (i.get('src') or []) if isinstance(s, dict) and s.get('t') == 'quest'}
-want |= {k for k, q in quests.items() if q.get('choices') or q.get('rewards')}
+want |= set(quests)
 want |= {str(x) for x in (6502, 6602, 4743, 5505, 5511, 92458, 96984, 97252)} | set(gear['quests'])
 todo = list(want)
 while todo:
@@ -288,6 +287,14 @@ for k in sorted(want, key=int):
             o['e'] = e
         for x in s + e:
             (npc if x[0] == 'n' else obj if x[0] == 'o' else lambda i: 0)(int(x[1:]))
+        # what else Questie knows: the item handed out, quests that rule each other out, professions and reputation to have,
+        # items that help, the quest it is a part of, and quests done together
+        num = lambda i: at(q, i) if isinstance(at(q, i), int) and at(q, i) > 0 else 0
+        pair = lambda i: [at(at(q, i), 1), at(at(q, i), 2)] if at(q, i) and at(at(q, i), 1) else None
+        ids = lambda i: [x for x in seq(at(q, i)) if isinstance(x, int) and x > 0]
+        for key, v in (('give', num(11)), ('ex', ids(16)), ('sk', pair(18)), ('rmin', pair(19)), ('rmax', pair(20)), ('need', ids(21)), ('par', num(25)), ('grp', ids(15))):
+            if v:
+                o[key] = v
         tr = at(q, 9)
         if tr and isinstance(at(tr, 2), dict):
             sp = spots(at(tr, 2))
@@ -298,11 +305,20 @@ for k in sorted(want, key=int):
             if kind == 'item':
                 it = qi.get(i)
                 for j, fn in ((2, npc), (3, obj)):
-                    for x in seq(at(it, j))[:14]:
+                    for x in seq(at(it, j))[:24]:
                         fn(x)
-                src_ = [['n', x] for x in seq(at(it, 2))[:14]] + [['o', x] for x in seq(at(it, 3))[:14]]
+                src_ = [['n', x] for x in seq(at(it, 2))[:24]] + [['o', x] for x in seq(at(it, 3))[:24]]
                 if src_:
                     o.setdefault('from', {})[str(i)] = [a + str(b) for a, b in src_]
+    for i in [x[1] for x in f.get('objectives', []) if x[0] == 'item'] + [x for x in o.get('need', [])]:
+        it = qi.get(i)
+        if str(i) in o.get('from', {}) or not it:
+            continue
+        src_ = [['n', x] for x in seq(at(it, 2))[:24]] + [['o', x] for x in seq(at(it, 3))[:24]]
+        for a, b in src_:
+            (npc if a == 'n' else obj)(b)
+        if src_:
+            o.setdefault('from', {})[str(i)] = [a + str(b) for a, b in src_]
     for x in f.get('starts', []) + f.get('ends', []):
         (npc if x[0] == 'n' else obj if x[0] == 'o' else lambda i: 0)(int(x[1:]))
     for x in f.get('objectives', []):
