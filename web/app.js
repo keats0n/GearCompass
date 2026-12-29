@@ -190,14 +190,16 @@ function filterBar(kinds,orders,order,setOrder){
     orders?h("span.end",null,pickList(t("f_order"),orders.map(o=>[o,t("o_"+o)]),order,setOrder)):null);
 }
 
-let loads=0;
+let loads=0,seen=0; // seen: the last login or reload in the game this window knows of
 try{bisAsk.phase=localStorage.gcPhase==="1"?1:0}catch{} // before raids or with them, the same on every page
 const loOf=c=>{try{return JSON.parse(localStorage.gcLo||"{}")[c]||""}catch{return""}};
 async function load(){
-  const my=++loads,c=S?S.char:"",n=await api("state?char="+encodeURIComponent(c)+"&lo="+encodeURIComponent(lo));
+  const my=++loads,c=S?S.char:"",n=await api("state?char="+encodeURIComponent(c)+"&lo="+encodeURIComponent(lo)+"&seen="+seen);
   if(my!==loads)return; // a newer one is on its way
+  seen=n.turn;
   if(n.char!==c){ // another character: back to the gear chosen for it
-    const k=loOf(n.char);
+    const k=loOf(n.char),to=n.chars.find(x=>x.key===n.char);
+    if(S&&S.chars.length&&to){turnAway();document.querySelectorAll("dialog.ask").forEach(d=>d.close());hail=t("to_char",{x:to.name})}
     if(k!==lo){lo=k;if(n.los.length){S=n;return load()}}
   }
   S=n;tips.clear();if(!S.los.some(l=>l.key===lo))lo="";
@@ -211,7 +213,11 @@ async function load(){
   if(query)await find();
   await fetchView();
   draw();
+  if(hail){toast(hail);hail="";return true}
 }
+let hail=""; // who has just come into the game
+// what was open for the character so far: the slot, and the list of the own class
+function turnAway(){gearAt=0;if(!bisAsk.cls||bisAsk.cls===me()?.class)Object.assign(bisAsk,{cls:0,build:""})}
 const cq=()=>"char="+encodeURIComponent(S.char)+"&lo="+encodeURIComponent(lo);
 let turn=0; // answers to an older click must not replace those to a newer one
 async function fetchView(){
@@ -306,7 +312,7 @@ function top(){
     h("nav.tabs",{"aria-label":"GearCompass"},["home","goals","dungeons","quests","live","bis","character"].map(v=>h("button",{"aria-current":view===v||v==="quests"&&(view==="quest"||view==="who"),class:v==="live"&&S.here?"now":"",onclick(){v==="dungeons"?go(v,"@all"):v==="quests"?openQuests():go(v)}},t(v)))),
     S.update&&!S.updating?h("button.btn.prime",{onclick(){api("update",{})}},t("upd_btn",{v:S.update.version})):null,
     S.updating?h("span.st.note",{role:"status"},t("upd_run")):null,
-    S.chars.length?h("select",{"aria-label":t("character"),onchange(e){S.char=e.target.value;sel=0;lo=loOf(S.char);gearAt=0;load()}},S.chars.map(x=>{const o=h("option",{value:x.key},`${x.name}, ${t("cls")[x.class]||""} ${x.level}`);o.selected=x.key===S.char;return o})):null,
+    S.chars.length?h("select",{"aria-label":t("character"),onchange(e){turnAway();S.char=e.target.value;sel=0;lo=loOf(S.char);load()}},S.chars.map(x=>{const o=h("option",{value:x.key},`${x.name}, ${t("cls")[x.class]||""} ${x.level}`);o.selected=x.key===S.char;return o})):null,
     c?h("span.st.note.when",{title:t("sync_how")},stand(c)):null,
     h("button.btn.bare.gear.find2",{title:t("find_key"),"aria-label":t("find_key"),onclick:toFind},(()=>{const v=glyph("any");v.firstChild.setAttribute("d","M10.500 4a6.500 6.500 0 104.100 11.550L20 21M10.500 4a6.500 6.500 0 014.100 11.550");return v})()),
     h("div.lang",null,["de","en"].map(l=>h("button",{"aria-pressed":lang===l,title:l==="de"?"Deutsch":"English",async onclick(){lang=l;document.documentElement.lang=l;draw();await api("settings",{lang:l});load()}},l.toUpperCase()))),
@@ -1443,8 +1449,8 @@ es.onmessage=async e=>{
     };
     return calm();
   }
-  await load();
-  if(e.data==="game")toast(t("to_game"));
+  const came=await load();
+  if(e.data==="game"&&!came)toast(t("to_game"));
   if(e.data==="data")toast(t(S.dataErr?"to_datafail":"to_data"));
 };
 load().then(async()=>{ // started inside a dungeon

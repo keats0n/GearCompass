@@ -65,6 +65,9 @@ type App struct {
 	game     bool                // the game's window is there
 	overs    map[string]*overlay // character -> news from the strip
 	hist     *History
+	played   string // the character in the game, or the one that was there last
+	turn     int    // goes up with every login and every reload of the interface: then the windows go to that character
+	lastSave int    // when the game last saved one
 	places   Places // where bosses really stand
 }
 
@@ -96,6 +99,10 @@ func (a *App) reload() {
 		a.svErr = err.Error()
 	}
 	a.sv = sv
+	if c := sv.newest(); c != nil && c.Updated > a.lastSave { // a reload or a logout
+		a.lastSave = c.Updated
+		a.plays(c.Key, true)
+	}
 	for k, o := range a.overs {
 		if c := sv.chars[k]; c == nil || int64(c.Updated) > o.t.Unix() { // the game has saved since
 			delete(a.overs, k)
@@ -121,6 +128,16 @@ func (a *App) reload() {
 		a.save()
 	}
 	a.writeAppData()
+}
+
+// plays: this character is in the game now. The windows follow when somebody else logs in and when the interface was
+// loaded again; in between the player can look at any other.
+func (a *App) plays(key string, again bool) {
+	if a.sv == nil || a.sv.chars[key] == nil || key == a.played && !again {
+		return
+	}
+	a.played = key
+	a.turn++
 }
 
 func (a *App) loadouts(c *Char) []*Loadout {
@@ -273,8 +290,15 @@ func (a *App) char(key string) *Char {
 	if c := a.sv.chars[key]; c != nil {
 		return c
 	}
-	var best *Char
-	for _, c := range a.sv.chars {
+	if c := a.sv.chars[a.played]; c != nil {
+		return c
+	}
+	return a.sv.newest()
+}
+
+// newest is the character the game saved last.
+func (s *saved) newest() (best *Char) {
+	for _, c := range s.chars {
 		if best == nil || c.Updated > best.Updated || c.Updated == best.Updated && c.Key < best.Key {
 			best = c
 		}
@@ -430,7 +454,7 @@ func (a *App) state(key, lo string) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"los": los, "others": others, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir, "region": region(a.cfg.WowDir),
+	return map[string]any{"los": los, "others": others, "lo": chosen, "version": version, "turn": a.turn, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir, "region": region(a.cfg.WowDir),
 		"addon": addonInstalled(a.cfg.WowDir), "pending": len(a.cfg.Ops), "build": a.db.l.Build, "dataDate": a.db.Date.Unix(),
 		"here": a.here, "theme": a.cfg.Theme, "log": !a.cfg.NoLog, "live": !a.cfg.NoLive, "popout": a.cfg.Popout, "big": a.cfg.Big, "liveAlways": a.cfg.LiveAlways, "auto": !a.cfg.NoAuto, "strip": time.Since(a.live.strip) < 5*time.Second, "logSize": logSize(a.cfg.WowDir), "repo": a.repo(), "update": a.update, "updating": a.updating, "updErr": a.updErr, "restart": a.restart && len(chars) > 0,
 		"loading": a.loading, "dataErr": a.dataErr, "svErr": a.svErr, "count": len(a.db.g.Items)}
@@ -488,7 +512,14 @@ func (a *App) routes(port string) http.Handler {
 		})
 	}
 	m.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-GearCompass", version) })
-	view("/api/state", func(r *http.Request) any { return a.state(r.URL.Query().Get("char"), r.URL.Query().Get("lo")) })
+	view("/api/state", func(r *http.Request) any {
+		q := r.URL.Query()
+		key := q.Get("char")
+		if s := q.Get("seen"); s != "" && atoi(s) != a.turn { // somebody has logged in since this window last asked
+			key = ""
+		}
+		return a.state(key, q.Get("lo"))
+	})
 	// chosen is the gear and specialization the window looks at; empty if the class is unknown
 	chosen := func(r *http.Request, c *Char) *Loadout {
 		if l := pickLoadout(a.options(c, r.URL.Query().Get("lo")), r.URL.Query().Get("lo")); l != nil {

@@ -120,6 +120,10 @@ type stripStatus struct {
 	Total                     int // how many there are; more than 14 take several frames
 }
 
+// fresh: the strip was gone for a while. Somebody else may be in the game now, whose texts are numbered from the start
+// again, so nothing of what is half received may be put together with what comes.
+func (s *strip) fresh() { s.any, s.parts, s.sid, s.texts = false, nil, nil, nil }
+
 // feed takes in a frame; changed names the channel that has something new, or is -1.
 func (s *strip) feed(f frame) (changed int) {
 	if s.any && f.seq == s.seq {

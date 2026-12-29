@@ -11,7 +11,7 @@ local seq, turn = 0, 0
 local texts, queue = {}, {}
 local always -- also outside of dungeons
 local before
-local inDungeon, linger = false, 0
+local inDungeon, linger, HELLO = false, 0, 150 -- ticks
 local walked, walkedAt = 0, nil -- yards on foot
 local news = 0 -- what has happened since the game last wrote its log
 
@@ -138,7 +138,8 @@ local function questText()
   return me.name .. "-" .. me.realm .. "\n" .. table.concat(out, ";") .. "\n" .. table.concat(turned, ",")
 end
 
--- the strip is there while you are in a dungeon or raid, and while you run back to your body
+-- the strip is there while you are in a dungeon or raid, and while you run back to your body; also for a moment after the
+-- first loading screen, because no file says who has just logged in
 local function wanted()
   if always then return true end
   if dungeon() then inDungeon = true return true end
@@ -239,6 +240,9 @@ function ns.setupLive()
   local on = {}
   function on.QUEST_TURNED_IN(id) if type(id) == "number" and not secret(id) then turned[#turned + 1] = id end end
   on.UI_SCALE_CHANGED, on.DISPLAY_SIZE_CHANGED = rescale, rescale
+  local function hello(e) f:UnregisterEvent(e) linger = HELLO end
+  function on.PLAYER_ENTERING_WORLD() hello("PLAYER_ENTERING_WORLD") end
+  function on.LOADING_SCREEN_DISABLED() hello("LOADING_SCREEN_DISABLED") end -- comes a little later, when there is something to see
   f:SetScript("OnEvent", function(_, e, ...) on[e](...) end)
   for e in pairs(on) do pcall(f.RegisterEvent, f, e) end
   local function loop() pcall(tick) C_Timer.After(0.1, loop) end

@@ -84,6 +84,23 @@ func TestStrip(t *testing.T) {
 	if got != 1 || st.texts[1] != text {
 		t.Error("pages", got, st.texts[1])
 	}
+	// somebody else logs in: the numbers start again, and no page of the one before may get into the new text
+	send := func(who string) (out []string) {
+		text := who + strings.Repeat("|"+who, 20)
+		for i := 0; i*37 < len(text); i++ {
+			p := text[i*37 : min(len(text), i*37+37)]
+			if st.feed(frame{byte(5 - i), 1, append([]byte{1, byte(i), byte((len(text) + 36) / 37), byte(len(p))}, append([]byte(p), make([]byte, 41)...)[:41]...)}) == 1 {
+				out = append(out, st.texts[1])
+			}
+		}
+		return
+	}
+	for _, who := range []string{"Anna-X", "Bertram-X", "Anna-X", "Anna-X"} {
+		st.fresh()
+		if g := send(who); len(g) != 1 || strings.ReplaceAll(strings.ReplaceAll(g[0], who, ""), "|", "") != "" {
+			t.Errorf("%s: %q", who, g)
+		}
+	}
 }
 
 func TestLiveLog(t *testing.T) {

@@ -74,7 +74,7 @@ LOOT_ROLL_ROLLED_NEED, LOOT_ROLL_ROLLED_GREED = "|HlootHistory:%d|h[Loot]|h: Nee
 LOOT_ROLL_PASSED, LOOT_ROLL_PASSED_SELF = "|HlootHistory:%d|h[Loot]|h: %s passed on: %s", "|HlootHistory:%d|h[Loot]|h: You passed on: %s"
 SIM.party, SIM.hist = {}, {}
 function UnitExists(u) return u == "player" or SIM.party[u] ~= nil end
-function UnitClass(u) if u == "player" then return "Shaman", "SHAMAN", 7 end local p = SIM.party[u]; local c = p[2]:upper(); return p[2], c, ({ WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 })[c] end
+function UnitClass(u) if u == "player" and SIM.cls then return unpack(SIM.cls) elseif u == "player" then return "Shaman", "SHAMAN", 7 end local p = SIM.party[u]; local c = p[2]:upper(); return p[2], c, ({ WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 })[c] end
 function IsInRaid() return false end
 SIM.clock = 0
 function GetTime() SIM.clock = SIM.clock + 0.1; return SIM.clock end
@@ -103,11 +103,11 @@ function issecretvalue(v) return v == "SECRET" end
 function GetLocale() return "deDE" end
 SIM.began = os.time()
 function GetServerTime() return SIM.now + os.time() - SIM.began end
-function UnitName(u) if u and u ~= "player" then local p = SIM.party[u]; return p[1], p[3] end return "Te\"stheld", SIM.surname end
+function UnitName(u) if u and u ~= "player" then local p = SIM.party[u]; return p[1], p[3] end return SIM.name or "Te\"stheld", SIM.surname end
 function GetRealmName() return "Everlook" end
 function UnitLevel() return SIM.level end
 function UnitFactionGroup() return "Horde", "Horde" end
-function UnitClassBase() return "SHAMAN", 7 end
+function UnitClassBase() if SIM.cls then return SIM.cls[2], SIM.cls[3] end return "SHAMAN", 7 end
 function UnitRace() return "Orc", "Orc", 2 end
 function GetMoney() return 123456 end
 function GetPVPLifetimeStats() return 10, 0 end

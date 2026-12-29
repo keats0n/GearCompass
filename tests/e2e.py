@@ -38,9 +38,9 @@ except urllib.error.HTTPError as e: ok(e.code==403,'refuses foreign host names')
 SIM='''SIM={version="'''+open(HERE+'/../version.txt').read().strip()+'''",now=%d,level=56,mod=false,equip={[1]=13404,[5]=8126,[7]=9291,[8]=12555,[16]=943,[11]=13098,[12]=9533,[15]=12552,[13]=11815},suffix={[8126]={ITEM_MOD_AGILITY_SHORT=20,ITEM_MOD_STAMINA_SHORT=19,plain=3,name="Myrmidon's Breastplate of the Monkey"}},
  talents={[104773]=1,[104757]=5},spells={},done={4903,4941,4974},log={6566},skills={[165]=285,[185]=300,[129]=300},rep={[529]=5200,[2819]=0,[270]=0},
  bag={[1]={8170,22},[2]={14341,1},[3]={7146,1},[4]={12927,1},[5]={18380,1}},bank={[15417]=9,[12590]=1,[13098]=0,[2244]=1}}'''%int(time.time())
-def client(saved):
+def client(saved,who=''):
     L=lua51.LuaRuntime(unpack_returned_tuples=True,encoding='utf-8')
-    L.execute(SIM); L.execute(open(f'{HERE}/wowsim.lua').read())
+    L.execute(SIM+who); L.execute(open(f'{HERE}/wowsim.lua').read())
     if saved: L.execute(saved)
     ns=L.table()
     ld=L.eval('function(src,name,ns) local f=assert(loadstring(src,name)); return f("GearCompass",ns) end')
@@ -234,9 +234,9 @@ L7.execute('SlashCmdList.GEARCOMPASS("")'); W7=L7.globals().GearCompassFrame; ta
 L7.execute('MOANED=0; function geterrorhandler() return function() MOANED=MOANED+1 end end'); keep=ns7.lootRows; ns7.lootRows=L7.eval('function() error("made to fail") end'); ns7.openDungeon()
 ok(len(tabs())>=3 and any('made to fail' in str(k.text) for k in W7.kids.values() if k.kind=='FontString') and L7.eval('MOANED')==1,'if the list fails, tabs and buttons stay, and the message says why')
 ns7.lootRows=keep; ns7.refresh(); ok(not any('made to fail' in str(k.text) for k in W7.kids.values() if k.kind=='FontString'),'and all is well once it works again')
-L6,ns6=client(open(sv).read()); L6.execute('for i=1,60 do SIM_RUNTIMERS() end'); ok(L6.globals().GearCompassStrip and not ns6.isLive(),'outside of dungeons there is no strip')
-def frame():
-    st=L6.globals().GearCompassStrip; W6,H6,b=772,28,bytearray(b'\x60'*(772*28)); k=list(st.kids.values()); ok(len(k)==384,'strip has all squares') if len(k)!=384 else None
+L6,ns6=client(open(sv).read()); ok(L6.eval('(SIM_RUNTIMERS() or true)') and ns6.isLive(),'whoever logs in shows it for a moment'); L6.execute('for i=1,170 do SIM_RUNTIMERS() end'); ok(L6.globals().GearCompassStrip and not ns6.isLive(),'outside of dungeons there is no strip'); L6.execute('SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_FIRE("LOADING_SCREEN_DISABLED"); SIM_RUNTIMERS()'); L6.execute('SIM_FIRE("LOADING_SCREEN_DISABLED"); for i=1,170 do SIM_RUNTIMERS() end'); L6.execute('SIM_FIRE("LOADING_SCREEN_DISABLED"); SIM_FIRE("PLAYER_ENTERING_WORLD"); SIM_RUNTIMERS()'); ok(not ns6.isLive(),'nor after other loading screens')
+def frame(L=None):
+    st=(L or L6).globals().GearCompassStrip; W6,H6,b=772,28,bytearray(b'\x60'*(772*28)); k=list(st.kids.values()); ok(len(k)==384,'strip has all squares') if len(k)!=384 else None
     for i,c in enumerate(k):
         g=int(c.set['SetColorTexture'][3]*255+.5); X,Y,n=int(c.points[1][2]),int(-c.points[1][3]),int(c.set['SetSize'][1])
         for y in range(n): o=(Y+y)*W6+X; b[o:o+n]=bytes([g])*n
@@ -374,6 +374,22 @@ L9.execute('''GearCompass_AppData={live="dungeon"}; SIM_FIRE("ADDON_LOADED","Gea
 r9=ns9.me.runs[1]; ok(len(ns9.me.runs)==1 and [k.split(':')[0] for k in r9.k.values()]==['3063','3068'] and len(r9.d)==2 and ns9.isLive(),'secret values break nothing, what is open is written down: '+str(list(r9.d.values())))
 gone=runs()['runs'][-1]['id']; ok(post('forget',{'run':gone}).get('ok') and all(x['id']!=gone for x in runs()['runs']) and 'error' in post('forget',{'run':'x'}),'a run can be taken out'); save(L6); time.sleep(.6); ok(all(x['id']!=gone for x in runs()['runs']),'and stays out')
 L6.execute('SIM.zone=nil; SIM.map=0; SIM.party={}; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
+# ---- somebody else logs in: the app goes along, whether the game has saved or not
+os.remove(STRIP); two='Zweit-Everlook'; T0=int(time.time()); mage=lambda n,x='':'SIM.name="Zweit"; SIM.cls={"Mage","MAGE",8}; SIM.level=23; SIM.equip={}; SIM.now=%d;'%(T0+n)+x
+at=lambda c,seen:get(f'state?char={urllib.parse.quote(c)}&seen={seen}'); s=get('state'); t0=s['turn']; ok(s['char']==key and at(key,t0)['char']==key,'first the one is there')
+def on(L,f,n=80): # the game goes on, with the strip on the screen
+    for k in range(n):
+        L.execute('SIM_RUNTIMERS()'); frame(L); time.sleep(.09)
+        if f(): return k+1
+    return 0
+L10,ns10=client(open(sv).read(),mage(500)); on(L10,lambda:False,12); s=at(key,t0); ok(ns10.isLive() and s['char']==key and s['turn']==t0 and len(s['chars'])==1,'a new character is not known before the game has saved')
+os.remove(STRIP); L10.execute('SIM_RUNTIMERS()'); save(L10); s=wait(lambda s:len(s['chars'])==2); t1=s['turn']; ok(t1==t0+1 and s['char']==two and at(key,t0)['char']==two,'after a reload the app is with the new one')
+ok(at(key,t1)['char']==key and get('state?char='+key_q)['char']==key,'who then looks at the other one can do so'); save(L10); time.sleep(.6); ok(get('state')['turn']==t1,'the same file again changes nothing')
+time.sleep(2.2); L11,ns11=client(open(sv).read(),'SIM.level=60'); k=on(L11,lambda:get('state')['turn']!=t1); s=at(two,t1); ok(k and s['char']==key and s['turn']==t1+1,f'the first one logs in again: the app knows without a file, after {k} frames'); on(L11,lambda:False,60); ok(get('state')['turn']==t1+1,'once, not with every text')
+os.remove(STRIP); time.sleep(2.2); L12,ns12=client(open(sv).read(),mage(900)); k=on(L12,lambda:get('state')['turn']!=t1+1); ok(k and get('state')['char']==two,f'and back to the second, after {k} frames'); on(L12,lambda:False,40)
+eq=lambda c:[z.get('id') for z in get('character?char='+urllib.parse.quote(c))['slots'] if z.get('id')]; ok(eq(two)==[] and len(eq(key))>5,'nobody wears what belongs to the other')
+L12.execute('for i=1,3 do SIM_RUNTIMERS() end'); save(L12); s=wait(lambda s:s['turn']==t1+3); ok(s['turn']==t1+3 and at(key,t1+2)['char']==two,'every reload brings the app back to who is playing')
+os.remove(STRIP); L13,ns13=client(open(sv).read(),'SIM.now=%d;'%(T0+1500)); L13.execute('for i=1,3 do SIM_RUNTIMERS() end'); save(L13); s=wait(lambda s:s['char']==key); ok(s['char']==key,'also where the strip can not be read')
 ok(post('settings',{'liveAlways':True}).get('ok') and 'live = "always"' in open(f'{ad}/AppData.lua').read(),'the strip can stay outside too'); L8,ns8=client(open(sv).read()); L8.execute('for i=1,5 do SIM_RUNTIMERS() end'); ok(ns8.isLive(),'and then it does'); post('settings',{'liveAlways':False})
 ok(post('settings',{'auto':False}).get('ok') and get('state')['auto']==False and post('settings',{'auto':True}).get('ok') and get('state')['auto'],'opening by itself can be switched off')
 ok(post('settings',{'live':False}).get('ok') and 'live = false' in open(f'{ad}/AppData.lua').read(),'the live link can be switched off')

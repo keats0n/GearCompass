@@ -69,8 +69,11 @@ func (a *App) watchStrip() {
 			time.Sleep(wait)
 			continue
 		}
-		ch := s.feed(f)
 		now := time.Now()
+		if now.Sub(seen) > 2*time.Second {
+			s.fresh()
+		}
+		ch := s.feed(f)
 		seen, missed = now, 0
 		a.mu.Lock()
 		if s.reader.cols == 384 && !a.cfg.Thin {
@@ -90,18 +93,21 @@ func (a *App) watchStrip() {
 			if g, ok := parseGear(s.texts[1]); ok {
 				a.over(g.key).gear, a.over(g.key).t = &g, now
 				a.reload()
+				a.plays(g.key, false)
 				a.notify("gear")
 			}
 		case 2:
 			if key, text, ok := strings.Cut(s.texts[2], "\n"); ok || key != "" {
 				a.over(key).list, a.over(key).t = strings.Fields(strings.ReplaceAll(text, " ", "\x00")), now
 				a.reload()
+				a.plays(key, false)
 				a.notify("gear")
 			}
 		case 4:
 			if key, text, ok := strings.Cut(s.texts[4], "\n"); ok {
 				a.over(key).log, a.over(key).t = text, now
 				a.reload()
+				a.plays(key, false)
 				a.notify("gear")
 			}
 		case 5:
