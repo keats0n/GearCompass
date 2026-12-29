@@ -675,6 +675,7 @@ func (a *App) routes(port string) http.Handler {
 	m.HandleFunc("GET /pic/{id}", a.servePic)
 	m.HandleFunc("GET /game/load/{map}", a.serveLoad)
 	m.HandleFunc("GET /game/floor/{id}", a.serveFloor)
+	m.HandleFunc("GET /game/roll/{kind}", a.serveRoll)
 	m.HandleFunc("GET /npc/{id}", a.serveModelPic)
 	m.HandleFunc("GET /slot/{name}", a.serveSlot)
 	var picking atomic.Bool

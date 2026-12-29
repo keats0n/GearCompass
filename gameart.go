@@ -315,6 +315,58 @@ func (a *App) serveFloor(w http.ResponseWriter, r *http.Request) {
 	a.sendArt(w, r, "image/png", f != nil && (drawn && len(f.Tiles) == 12 || !drawn && len(f.Mini) > 0), name, func(read func(int) ([]byte, error)) ([]byte, error) { return floorArt(f, drawn, read) })
 }
 
+// The dice and the coin of a loot roll.
+var rollArt = map[string]int{"need": 130772, "greed": 130769}
+
+// snug gives a small picture without its empty edge, so that the text next to it sits close.
+func snug(b []byte) ([]byte, error) {
+	m, err := decodeBLP(b)
+	if err != nil {
+		return nil, err
+	}
+	var box image.Rectangle
+	for y := range m.Rect.Dy() {
+		for x := range m.Rect.Dx() {
+			if m.NRGBAAt(x, y).A > 24 {
+				box = box.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if box.Empty() {
+		return nil, errors.New("an empty picture")
+	}
+	var o bytes.Buffer
+	err = png.Encode(&o, m.SubImage(box))
+	return o.Bytes(), err
+}
+
+// serveRoll gives the picture of the game, or a drawn one where the game cannot be read.
+func (a *App) serveRoll(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	id := rollArt[kind]
+	if id == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := a.kept("roll_"+kind+".png", func(read func(int) ([]byte, error)) ([]byte, error) {
+		b, err := read(id)
+		if err != nil {
+			return nil, err
+		}
+		return snug(b)
+	})
+	if err != nil {
+		b, _ = web.ReadFile("web/" + kind + ".svg")
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "max-age=60") // the real one may be there next time
+		w.Write(b)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "max-age=86400")
+	w.Write(b)
+}
+
 func (a *App) sendArt(w http.ResponseWriter, r *http.Request, kind string, ok bool, name string, make func(func(int) ([]byte, error)) ([]byte, error)) {
 	if !ok {
 		http.NotFound(w, r)

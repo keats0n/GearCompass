@@ -753,6 +753,7 @@ small.ran{color:var(--k8)!important}section.boss h2 .ran{color:var(--soft)}
 button.lthead{border-radius:6px;cursor:pointer}button.lthead:hover{background:var(--hover)}.ltgroups .now>.lthead{background:linear-gradient(90deg,#6b4a18aa,#6b4a1826)}
 .ltgroups .done>.lthead b{text-decoration:line-through;color:var(--soft)}.ltgroups .done>.lthead .no{background:#1f5214;border-color:#76e05f;color:#d9ffcc}
 .lloot .got{box-shadow:inset 3px 0 0 #76e05f}.lloot .ran{color:var(--ok)}
+.rl{display:inline-flex;align-items:center;gap:6px;color:var(--text)}.rl img{width:20px;height:20px;object-fit:contain;filter:drop-shadow(0 1px 1px #000a)}
 .lgrid{grid-template-areas:"map right" "table table";grid-template-rows:minmax(0,1fr) auto}.lleft{grid-area:map}.lright{grid-area:right}.ltable{grid-area:table;max-height:min(38vh,460px)}.lgrid:has(.ltable.open) .lmap{min-height:150px}.lthead .no{font:700 15px/1 var(--sans)}
 .ltgroups{display:none}.ltable.open .ltgroups{display:block}.ltable.open .lthand::before{transform:rotate(90deg)}
 @container (min-width:1750px){.lgrid,.solo .lgrid{grid-template-areas:"map right" "map table";grid-template-rows:fit-content(64%) minmax(0,1fr)}.ltable{align-self:start;max-height:100%}.lgrid:has(.ltable.open) .lmap{min-height:300px}

@@ -991,8 +991,10 @@ const when=(s,short)=>{const d=new Date(s*1000),n=new Date(),day=x=>new Date(x.g
   return short==="time"?c:(k===0?t("rn_today"):k===1?t("rn_yest"):d.toLocaleDateString(loc,{day:"2-digit",month:"2-digit",year:d.getFullYear()===n.getFullYear()?undefined:"numeric"}))+(short?"":", "+c)};
 const since=s=>{const x=when(s,true);return x===t("rn_today")||x===t("rn_yest")?x.toLowerCase():x};
 const mate=(n,c)=>h("b",{class:"cls c"+(c||0)},n.replace(/-.*/,""));
-const rollText=r=>!r?"":r==="p"?t("rl_p"):t("rl_"+r[0])+(r.length>1?" "+r.slice(1):"");
-const winner=x=>x.who?[mate(x.who,x.class),x.roll?h("span",null,rollText(x.roll)):null]:x.roll==="p"?h("span",null,t("rl_p")):null;
+// need and greed are the dice and the coin of the game, behind the number as in its own list of rolls
+const ROLL={n:"need",g:"greed"};
+const rolled=r=>{const k=r[0],n=r.slice(1);return r==="p"?h("span",null,t("rl_p")):ROLL[k]?h("span.rl",{title:t("rl_"+k)},n?n+" ":null,h("img",{src:"/game/roll/"+ROLL[k],alt:t("rl_"+k)})):h("span",null,t("rl_"+k)+(n?" "+n:""))};
+const winner=x=>x.who?[mate(x.who,x.class),x.roll?rolled(x.roll):null]:x.roll==="p"?rolled("p"):null;
 const dropRow=(x,time)=>h("li",{class:"g"+x.q+(x.me?" me":"")+(listed(x.id)?" goal":"")},named(x,h("small",null,[listed(x.id)?h("span.flag0",null,t("i_isgoal")):null,x.n>1?h("span",null,x.n+"×"):null,winner(x),time?h("span",null,when(x.t,"time")):null]),"s"));
 function runsPage(){
   const key=instKey.slice(6),me=!!F.runMe,all=runs.runs,pick=l=>me?l.filter(x=>x.me):l,L=runs.inst.slice().sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)),sum=L.reduce((n,i)=>n+i.n,0);

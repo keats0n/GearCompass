@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"image/png"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -212,5 +214,43 @@ func TestGameFiles(t *testing.T) {
 	}
 	if _, err := openGame(filepath.Join(t.TempDir(), "_forever_")); err == nil {
 		t.Error("no game opens")
+	}
+}
+
+// Need and greed: the pictures of the game without their empty edge, drawn ones where there is no game.
+func TestRollArt(t *testing.T) {
+	coin := fakeBLP(8, 8, [4]byte{30, 200, 250, 0})
+	at := int(binary.LittleEndian.Uint32(coin[20:]))
+	for y := 2; y < 6; y++ {
+		for x := 1; x < 7; x++ {
+			coin[at+(y*8+x)*4+3] = 255
+		}
+	}
+	wow := fakeGame(t, t.TempDir(), map[int][]byte{130769: coin, 130772: fakeBLP(32, 32, [4]byte{9, 9, 9, 255})})
+	get := func(a *App, kind string) *httptest.ResponseRecorder {
+		r, w := httptest.NewRequest("GET", "/game/roll/"+kind, nil), httptest.NewRecorder()
+		r.SetPathValue("kind", kind)
+		a.serveRoll(w, r)
+		return w
+	}
+	a := &App{dir: t.TempDir(), cfg: Config{WowDir: wow}}
+	for _, again := range []bool{false, true} { // the second time from disk
+		for kind, size := range map[string][2]int{"greed": {6, 4}, "need": {32, 32}} {
+			w := get(a, kind)
+			m, err := png.Decode(w.Body)
+			if err != nil || w.Header().Get("Content-Type") != "image/png" || m.Bounds().Dx() != size[0] || m.Bounds().Dy() != size[1] {
+				t.Error(kind, again, err, w.Code, w.Header())
+			}
+		}
+	}
+	for name, b := range map[string]*App{"no game": {dir: t.TempDir()}, "not in this game": {dir: t.TempDir(), cfg: Config{WowDir: fakeGame(t, t.TempDir(), map[int][]byte{5: []byte("five")})}}} {
+		for kind := range rollArt {
+			if w := get(b, kind); w.Code != 200 || w.Header().Get("Content-Type") != "image/svg+xml" || !bytes.HasPrefix(w.Body.Bytes(), []byte("<svg")) {
+				t.Error(name, kind, w.Code, w.Header())
+			}
+		}
+	}
+	if w := get(a, "pass"); w.Code != 404 {
+		t.Error("only what there is:", w.Code)
 	}
 }
