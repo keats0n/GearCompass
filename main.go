@@ -43,7 +43,10 @@ type App struct {
 	clients  map[chan string]bool
 	pops     map[chan string]bool // of these the windows with nothing but the live map
 	hereWas  string
-	lastSeen time.Time
+	linger   time.Duration // how long the app stays after its last window
+	leave    time.Time     // without a window not before this
+	coming   atomic.Int32  // windows about to be added to clients
+	asked    atomic.Int64  // the last request, counted from the start
 	written  string
 	loading  bool
 	dataErr  string
@@ -155,6 +158,7 @@ func (a *App) popOut() {
 	came := a.here != "" && a.hereWas == ""
 	a.hereWas = a.here
 	if came && a.cfg.Popout && !a.cfg.NoAuto && len(a.pops) == 0 {
+		a.stay(opening)
 		go showWindow(a.liveURL("?auto"), livePlace)
 	}
 }
@@ -180,15 +184,35 @@ func (a *App) watch() {
 				a.notify("game")
 			}
 		}
-		if len(a.clients) > 0 {
-			a.lastSeen = time.Now()
+		if a.alone() && !a.updating { // an update still puts the new version in place
+			quit()
 		}
-		idle := time.Since(a.lastSeen)
 		a.mu.Unlock()
-		if idle > 90*time.Second { // the window is closed
-			os.Exit(0)
-		}
 	}
+}
+
+// The app has no window of its own, only one of the browser's, and goes when the last of them is closed. A page that is
+// loaded again is back at once; the browser may need a while to open a window in the first place.
+const linger, opening = 3 * time.Second, 90 * time.Second
+
+var started = time.Now()
+
+func (a *App) stay(d time.Duration) {
+	if t := time.Now().Add(d); t.After(a.leave) {
+		a.leave = t
+	}
+}
+
+func (a *App) alone() bool {
+	return len(a.clients) == 0 && a.coming.Load() == 0 && time.Now().After(a.leave) && time.Since(started)-time.Duration(a.asked.Load()) > a.linger
+}
+
+// disk is held for reading while several files are written that belong together. Whoever holds it must not wait for a.mu.
+var disk sync.RWMutex
+
+func quit() {
+	disk.Lock()
+	os.Exit(0)
 }
 
 func (a *App) refresh() {
@@ -1042,6 +1066,7 @@ func (a *App) routes(port string) http.Handler {
 		if len(a.pops) > 0 {
 			return fmt.Errorf("open")
 		}
+		a.stay(opening)
 		go showWindow(a.liveURL(""), livePlace)
 		return nil
 	})
@@ -1064,9 +1089,10 @@ func (a *App) routes(port string) http.Handler {
 	post("/api/check", func(b body) error { go a.checkUpdate(); return nil })
 	post("/api/update", func(b body) error { go a.applyUpdate(); return nil })
 	post("/api/quit", func(b body) error {
-		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
+		go func() { time.Sleep(200 * time.Millisecond); quit() }()
 		return nil
 	})
+	post("/api/open", func(b body) error { a.stay(opening); return nil }) // the app was started again and opens a window
 	post("/api/refresh", func(b body) error { go a.refresh(); return nil })
 	m.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
@@ -1076,8 +1102,10 @@ func (a *App) routes(port string) http.Handler {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-store")
 		c := make(chan string, 8)
+		a.coming.Add(1)
 		a.mu.Lock()
-		a.clients[c] = true
+		a.coming.Add(-1)
+		a.clients[c], a.leave = true, time.Time{}
 		if r.URL.Query().Has("solo") {
 			a.pops[c] = true
 		}
@@ -1086,10 +1114,10 @@ func (a *App) routes(port string) http.Handler {
 			a.mu.Lock()
 			delete(a.clients, c)
 			delete(a.pops, c)
-			a.lastSeen = time.Now()
+			a.stay(a.linger)
 			a.mu.Unlock()
 		}()
-		fmt.Fprint(w, "data: hello\n\n")
+		fmt.Fprint(w, "retry: 1000\ndata: hello\n\n") // a lost connection is back well before the app would go
 		fl.Flush()
 		beat := time.NewTicker(20 * time.Second)
 		defer beat.Stop()
@@ -1111,6 +1139,7 @@ func (a *App) routes(port string) http.Handler {
 			http.Error(w, "forbidden", 403)
 			return
 		}
+		a.asked.Store(int64(time.Since(started)))
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		m.ServeHTTP(w, r)
@@ -1126,6 +1155,19 @@ func running(url string) string {
 	}
 	defer r.Body.Close()
 	return r.Header.Get("X-GearCompass")
+}
+
+// tell sends the app that already runs an order without details.
+func tell(url, what string) bool {
+	r, _ := http.NewRequest("POST", url+"api/"+what, strings.NewReader("{}"))
+	r.Header.Set("X-GearCompass", "1")
+	c := http.Client{Timeout: 5 * time.Second}
+	q, err := c.Do(r)
+	if err != nil {
+		return false
+	}
+	q.Body.Close()
+	return q.StatusCode == 200
 }
 
 func main() {
@@ -1159,17 +1201,18 @@ func main() {
 			// an update takes over from the version before; so does another version started by hand
 			if (*takeover || v != version) && waits < 60 {
 				if waits == 0 && !*takeover {
-					r, _ := http.NewRequest("POST", url+"api/quit", strings.NewReader("{}"))
-					r.Header.Set("X-GearCompass", "1")
-					if q, err := http.DefaultClient.Do(r); err == nil {
-						q.Body.Close()
-					}
+					tell(url, "quit")
 				}
 				waits++
 				time.Sleep(250 * time.Millisecond)
 				continue
 			}
 			if !*noOpen {
+				if !tell(url, "open") && waits < 60 { // its window was closed a moment ago, and now it is gone too
+					waits++
+					time.Sleep(250 * time.Millisecond)
+					continue
+				}
 				openWindow(url, mainPlace)
 			}
 			return
@@ -1191,7 +1234,13 @@ func main() {
 		os.WriteFile(filepath.Join(*dir, "error.txt"), []byte(err.Error()), 0o644)
 		os.Exit(1)
 	}
-	a := &App{dir: *dir, db: db, cfg: loadConfig(filepath.Join(*dir, "config.json")), clients: map[chan string]bool{}, pops: map[chan string]bool{}, lastSeen: time.Now()}
+	a := &App{dir: *dir, db: db, cfg: loadConfig(filepath.Join(*dir, "config.json")), clients: map[chan string]bool{}, pops: map[chan string]bool{}, linger: linger}
+	if *noOpen { // whoever starts it like this looks after it
+		a.linger = opening
+	}
+	if a.stay(opening); *takeover { // the window is already there and only has to find its way back
+		a.leave = time.Now().Add(opening / 3)
+	}
 	a.hist, a.places = loadHistory(*dir), loadPlaces(*dir)
 	a.names = loadNames(*dir)
 	db.addNames(a.names.got)

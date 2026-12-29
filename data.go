@@ -500,6 +500,8 @@ func refreshData(dir string, old *DB, repo string) (*DB, error) {
 	if len(db.g.Items) < len(old.g.Items)*8/10 || len(db.q.Quests) < len(old.q.Quests)*8/10 || len(db.l.Instances) < len(old.l.Instances)*8/10 {
 		return nil, fmt.Errorf("downloaded data is incomplete")
 	}
+	disk.RLock()
+	defer disk.RUnlock()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}

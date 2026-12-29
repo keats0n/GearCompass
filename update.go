@@ -117,6 +117,8 @@ func swapExe(repo string, r *Release, exe string) error {
 	if hex.EncodeToString(sum[:]) != strings.ToLower(r.Sha256) {
 		return fmt.Errorf("checksum does not match")
 	}
+	disk.RLock()
+	defer disk.RUnlock()
 	next, old := exe+".new", exe+".old"
 	if err := os.WriteFile(next, b, 0o755); err != nil {
 		return err
@@ -178,7 +180,10 @@ func (a *App) applyUpdate() {
 	if err == nil {
 		err = swapExe(rp, r, exe)
 	}
-	if err == nil {
+	a.mu.Lock()
+	alone := a.alone()
+	a.mu.Unlock()
+	if err == nil && !alone { // with the window closed in the meantime the new version waits for the next start
 		err = exec.Command(exe, "-takeover", "-port", port, "-dir", dir).Start()
 	}
 	if err != nil {
@@ -188,5 +193,5 @@ func (a *App) applyUpdate() {
 		a.mu.Unlock()
 		return
 	}
-	os.Exit(0)
+	quit()
 }

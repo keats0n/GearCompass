@@ -106,7 +106,7 @@ The workflow tests, builds and publishes it. Every running app then offers the u
 ## Build from source
 
 Go 1.24 or newer, no other packages: `go build -ldflags "-H windowsgui" -o GearCompass.exe .`
-Tests: `go test .`, `python tests/e2e.py <binary>` (needs `lupa`), `python tests/monkey.py <binary>` (random characters and clicks), `python tests/ui.py` (needs Playwright and a running app) and `python tests/update.py`. `tools/prep.py` rebuilds the data snapshot, `tools/icons.py` the pictures of quest items, `tools/guide.py` the dungeon guides and quest texts.
+Tests: `go test .`, `python tests/e2e.py <binary>` (needs `lupa`), `python tests/monkey.py <binary>` (random characters and clicks), `python tests/ui.py` (needs Playwright and a running app) `python tests/close.py <binary>` (closing the window, needs Playwright) and `python tests/update.py`. `tools/prep.py` rebuilds the data snapshot, `tools/icons.py` the pictures of quest items, `tools/guide.py` the dungeon guides and quest texts.
 
 ## Licence and data
 
