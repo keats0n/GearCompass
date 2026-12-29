@@ -27,7 +27,7 @@ local T = {
     fault = "Something went wrong here. Please send a screenshot of this message.\n\nGearCompass %s\n%s",
     liveOn = "Live link on: changes reach the app right away.",
     drops = "On your To Get list", got = "Got it, ticked off your list", gotHead = "Received", clear = "Take off list", clearTip = "Takes everything you have received off the list.", other = "Elsewhere", unknown = "Source arrives with the next sync",
-    sortUps = "most upgrades", sortLevel = "level", sortName = "name", sort = "Sort: %s", noup = "no upgrades", upN = "%d upgrades", up1 = "1 upgrade", lv = "Level %d–%d", lv1 = "Level %d", raid = "Raid", inset = "In your set %s", have2 = "received", onN = "%d on your list",
+    sortUps = "most upgrades", sortCh = "best chance per run", ch = "about %d%% chance of an upgrade per run", avg = "%s upgrades per run on average", chS = "about %d%% per run", avgS = "%s per run", bestWing = "Best wing: %s, %s", sortLevel = "level", sortName = "name", sort = "Sort: %s", noup = "no upgrades", upN = "%d upgrades", up1 = "1 upgrade", lv = "Level %d–%d", lv1 = "Level %d", raid = "Raid", inset = "In your set %s", have2 = "received", onN = "%d on your list",
     test = "Example", profession = "Professions", vendors = "Vendors", world = "World drops and auction house", pvp = "PvP", hoverBoss = "Point at a boss to see it.",
   },
   deDE = {
@@ -55,7 +55,7 @@ local T = {
     fault = "Hier ist etwas schiefgegangen. Schick bitte einen Screenshot von dieser Meldung.\n\nGearCompass %s\n%s",
     liveOn = "Live-Verbindung an: Änderungen kommen sofort in der App an.",
     drops = "Auf deiner To-Get-Liste", got = "Erhalten und abgehakt", gotHead = "Erhalten", clear = "Von Liste nehmen", clearTip = "Nimmt alles Erhaltene von der Liste.", other = "Anderswo", unknown = "Fundort kommt mit dem nächsten Abgleich",
-    sortUps = "meiste Upgrades", sortLevel = "Stufe", sortName = "Name", sort = "Sortiert: %s", noup = "keine Upgrades", upN = "%d Upgrades", up1 = "1 Upgrade", lv = "Stufe %d–%d", lv1 = "Stufe %d", raid = "Raid", inset = "In deinem Set %s", have2 = "erhalten", onN = "%d auf deiner Liste",
+    sortUps = "meiste Upgrades", sortCh = "beste Chance pro Run", ch = "pro Run ca. %d %% Chance auf ein Upgrade", avg = "pro Run im Schnitt %s Upgrades", chS = "ca. %d %% pro Run", avgS = "Ø %s pro Run", bestWing = "Bester Flügel: %s, %s", sortLevel = "Stufe", sortName = "Name", sort = "Sortiert: %s", noup = "keine Upgrades", upN = "%d Upgrades", up1 = "1 Upgrade", lv = "Stufe %d–%d", lv1 = "Stufe %d", raid = "Raid", inset = "In deinem Set %s", have2 = "erhalten", onN = "%d auf deiner Liste",
     test = "Beispiel", profession = "Berufe", vendors = "Händler", world = "Weltbeute und Auktionshaus", pvp = "PvP", hoverBoss = "Zeig auf einen Boss, um ihn zu sehen.",
   },
 }

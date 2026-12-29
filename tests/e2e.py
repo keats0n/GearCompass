@@ -159,7 +159,7 @@ ok(post('settings',{'char':key,'specs':['','restoration']}).get('ok'),'second sp
 time.sleep(.3); L4,ns4=client(open(sv).read()); ok([l['key'] for l in get('state')['los']]==['','2'],'both can be chosen')
 names=[i['key'] for i in get('instances?char='+key_q)['list']]; ok(len(names)==38,'38 instances')
 def agree(L,ns,what):
-    num=0; bad=[]; los=get('state?char='+key_q)['los']
+    num=0; bad=[]; chances=[]; los=get('state?char='+key_q)['los']
     ok([(l['key'],l['on'],l['spec']) for l in los]==[(l.key,bool(l.on),l.spec.id) for l in ns.loadouts().values()],what+': the same choice in app and game: '+str([(l['key'],l['spec']) for l in los]))
     for l in los:
         ns.me.lo=l['key'] or None; ns.changed(); lq=urllib.parse.quote(l['key'])
@@ -172,10 +172,14 @@ def agree(L,ns,what):
             rows,total,top=ns.lootRows(L.table(*inst))
             lua={r.id:((r.gain,r.over or 0,r.beaten or 0) if r.gain else None) for r in rows.values() if not r.head}
             num+=len(go)
+            p,avg=ns.chance(inst[0],rows)
+            if abs(p-v['chance'])>.006 or abs(avg-v['avg'])>.006 or (i['chance'],i['avg'])!=(v['chance'],v['avg']): bad.append((l['key'],i['key'],'chance',p,avg,v['chance'],v['avg']))
+            chances.append(v['avg'])
             if go!=lua or total!=v['total'] or i['ups']!=v['total']: bad.append((l['key'],i['key'],total,v['total'],i['ups'],[(k,go.get(k),lua.get(k)) for k in set(go)|set(lua) if go.get(k)!=lua.get(k)][:4]))
     ns.me.lo=None; print('     compared',num,'items')
     for b in bad[:6]: print('     DIFF',b)
     ok(not bad and num>150,what+': app and addon agree on every item')
+    ok(len([x for x in chances if x>0])>9,what+': and on the chance per run: '+str(len([x for x in chances if x>0]))+' of '+str(len(chances)))
 agree(L4,ns4,'two specializations')
 # ---- saved gear sets: worn, another one with a slot left alone and a piece that is gone, one with a name that says nothing
 SETS="""SIM.sets={{name="Heal",icon=136052,items={[1]=13404,[5]=8126,[7]=9291,[8]=2244,[11]=12590,[13]=11815,[15]=12552,[16]=943,[6]=1},skip={[8]=true}},

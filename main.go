@@ -99,6 +99,7 @@ func (a *App) reload() {
 			o.lay(c)
 		}
 	}
+	a.mendSets()
 	news := false
 	for _, c := range sv.chars {
 		for _, r := range c.Runs {
@@ -493,9 +494,11 @@ func (a *App) routes(port string) http.Handler {
 				l = append(l, i)
 			}
 		}
-		sort.SliceStable(l, func(i, j int) bool { return l[i].Ups+5*l[i].Goals > l[j].Ups+5*l[j].Goals })
-		if len(l) > 6 {
-			l = l[:6]
+		// what a run brings on average; something from the list counts as much as an upgrade for sure
+		worth := func(i InstSum) float64 { return i.Avg + float64(i.Goals) + float64(i.Ups)/1000 }
+		sort.SliceStable(l, func(i, j int) bool { return worth(l[i]) > worth(l[j]) })
+		if len(l) > 8 {
+			l = l[:8]
 		}
 		return map[string]any{"quick": q, "inst": l, "unit": unit(lo), "gear": c.HasGear, "here": here}
 	})

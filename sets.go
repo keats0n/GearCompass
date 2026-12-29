@@ -49,6 +49,44 @@ var specWords = map[string]string{
 	"affliction": "affli gebrech", "demonology": "demo damo", "destruction": "destro zerst",
 }
 
+// namedBuild is the specialization the name of a set speaks of, if any.
+func namedBuild(cl *gClass, name string) *gBuild {
+	words := strings.FieldsFunc(fold(name), func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, b := range cl.Builds {
+		for _, k := range strings.Fields(specWords[b.ID]) {
+			for _, w := range words {
+				if w == k || len(k) > 3 && strings.HasPrefix(w, k) {
+					return b
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// mendSets runs once. Up to 1.1.2 a look at a set as another specialization stuck to the set without a word about it.
+// Where the name of the set plainly says something else, the name counts again.
+func (a *App) mendSets() {
+	if a.cfg.SetsMended || a.sv == nil || len(a.sv.chars) == 0 {
+		return
+	}
+	for key, sets := range a.cfg.Sets {
+		c := a.sv.chars[key]
+		if c == nil {
+			continue
+		}
+		if cl := a.db.class(c.Class); cl != nil {
+			for name, id := range sets {
+				if b := namedBuild(cl, name); b != nil && b.ID != id {
+					delete(sets, name)
+				}
+			}
+		}
+	}
+	a.cfg.SetsMended = true
+	a.save()
+}
+
 // setBuild finds the specialization a set is meant for: chosen here, linked in the game, or taken from its name.
 func setBuild(cl *gClass, s *GearSet, chosen string, main *gBuild) (b *gBuild, auto bool) {
 	for _, b := range cl.Builds {
@@ -56,15 +94,8 @@ func setBuild(cl *gClass, s *GearSet, chosen string, main *gBuild) (b *gBuild, a
 			return b, false
 		}
 	}
-	words := strings.FieldsFunc(fold(s.Name), func(r rune) bool { return !unicode.IsLetter(r) })
-	for _, b := range cl.Builds {
-		for _, k := range strings.Fields(specWords[b.ID]) {
-			for _, w := range words {
-				if w == k || len(k) > 3 && strings.HasPrefix(w, k) {
-					return b, true
-				}
-			}
-		}
+	if b := namedBuild(cl, s.Name); b != nil {
+		return b, true
 	}
 	if s.Spec > 0 {
 		if main != nil && main.Tree == s.Spec {

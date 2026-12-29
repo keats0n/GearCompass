@@ -52,8 +52,9 @@ type Config struct {
 	Char   string `json:"char"`
 	Ops    []Op   `json:"ops"`
 
-	Specs      map[string][2]string         `json:"specs"`                // character -> main and second specialization
-	Sets       map[string]map[string]string `json:"sets,omitempty"`       // character -> saved gear set -> specialization
+	Specs      map[string][2]string         `json:"specs"`          // character -> main and second specialization
+	Sets       map[string]map[string]string `json:"sets,omitempty"` // character -> saved gear set -> specialization
+	SetsMended bool                         `json:"setsMended,omitempty"`
 	Mats       map[string][]int             `json:"mats,omitempty"`       // character -> recipes whose materials were put on a list
 	NoLog      bool                         `json:"noLog"`                // do not use the combat log
 	NoLive     bool                         `json:"noLive,omitempty"`     // the addon draws no strip and the app reads none

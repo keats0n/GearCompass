@@ -222,6 +222,39 @@ function ns.source(id)
   return source[id]
 end
 
+-- How likely a run drops an upgrade, and how many on average. The same sum as in chance.go: a boss is part of the run at a
+-- rate of r and drops d pieces of its list (-1 stands for set pieces that come from a token); shares known from few kills
+-- are pulled towards an even one.
+function ns.chance(i, rows)
+  local want, none, avg = {}, 1, 0
+  for _, x in ipairs(rows) do if x.id and x.gain and not x.beaten then want[x.id] = true end end
+  for _, b in ipairs(i.b) do
+    if b.r then
+      local n, hit, seen = 0, 0, {}
+      for k = 1, #b, 2 do if b[k + 1] >= 0 and not seen[b[k]] then seen[b[k]] = b[k + 1] / 100; n = n + 1 end end
+      for id, c in pairs(seen) do if want[id] then hit = hit + (c * b.s + b.d / math.max(3, n) * 4) / (b.s + 4) end end
+      hit = math.min(hit, b.d)
+      none, avg = none * (1 - b.r * (1 - (1 - hit / b.d) ^ b.d)), avg + b.r * hit
+    end
+  end
+  return 1 - none, avg
+end
+-- the wing of a dungeon that is worth the most, with its chance
+function ns.bestWing(list)
+  local best, name
+  for _, i in ipairs(list) do
+    local p, avg = ns.chance(i, (ns.lootRows({ i })))
+    if avg > (best and best[2] or 0) then best, name = { p, avg }, ns.wing(i) end
+  end
+  return name, best and ns.chanceText(best[1], best[2], true)
+end
+-- in words: the chance, or the average once it is nearly certain
+function ns.chanceText(p, avg, short)
+  if avg < 0.005 then return nil end
+  if p >= 0.95 then return (short and L.avgS or L.avg):format(ns.num(math.floor(avg * 10 + 0.5) / 10)) end
+  return (short and L.chS or L.ch):format(p < 0.05 and 5 or math.floor(p * 20 + 0.5) * 5)
+end
+
 function ns.instance(name) for _, i in ipairs(data().inst) do if i.en == name then return i end end end
 
 function ns.order() return GearCompassDB.order or "ups" end
@@ -229,6 +262,7 @@ function ns.levels(i) return i.raid and L.raid or i.min == i.max and L.lv1:forma
 
 local function done(id) return try(C_QuestLog.IsQuestFlaggedCompleted, id) == true end
 
+function ns.wing(i) local n = i[ns.lang()]; return n:match("%((.-)%)") or n:match(" %- (.+)$") or n end
 -- name of the place; a dungeon with several wings is named without them
 function ns.place(list)
   local n = list[1][ns.lang()]
@@ -264,7 +298,7 @@ function ns.lootRows(list)
     end
   end
   for _, i in ipairs(list) do
-    local wing = #list > 1 and (i[lang]:match("%((.-)%)") or i[lang]:match(" %- (.+)$") or i[lang]) or nil
+    local wing = #list > 1 and ns.wing(i) or nil
     for _, b in ipairs(i.b) do
       add(b.k == "trash" and L.trash or b.k == "shared" and L.shared or b[lang], b, 2, true, b.k, wing)
     end

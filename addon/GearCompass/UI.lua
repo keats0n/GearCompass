@@ -388,12 +388,15 @@ local function drawChoice()
       local list, total = ns.lootRows({ i })
       local goals, seen = 0, {}
       for _, x in ipairs(list) do if x.goal and not seen[x.id] then goals = goals + 1; seen[x.id] = true end end
-      all[#all + 1] = { inst = i, ups = total, goals = goals, k = k }
+      local p, avg = ns.chance(i, list)
+      all[#all + 1] = { inst = i, ups = total, goals = goals, k = k, p = p, avg = avg }
     end
   end
   local by = ns.order()
   table.sort(all, function(a, b)
-    if by == "ups" then
+    if by == "chance" then
+      if a.avg ~= b.avg then return a.avg > b.avg end
+    elseif by == "ups" then
       if a.ups ~= b.ups then return a.ups > b.ups end
       if a.goals ~= b.goals then return a.goals > b.goals end
     elseif by == "name" then
@@ -411,7 +414,8 @@ local function drawChoice()
     c.name:SetText(i[lang])
     local zone = i[lang == "de" and "zd" or "z"]
     c.where:SetText((zone and zone .. ", " or "") .. ns.levels(i))
-    c.ups:SetText(d.ups > 0 and (d.ups == 1 and L.up1 or L.upN:format(d.ups)) or "")
+    local ch = d.ups > 0 and ns.chanceText(d.p, d.avg, true)
+    c.ups:SetText(d.ups > 0 and (d.ups == 1 and L.up1 or L.upN:format(d.ups)) .. (ch and "\n|cffe8d9b0" .. ch .. "|r" or "") or "")
     c.plate:SetShown(d.ups > 0)
     c.star:SetShown(d.goals > 0)
     c.goals:SetText(d.goals > 0 and tostring(d.goals) or "")
@@ -434,7 +438,13 @@ local function drawDungeon()
   local who = ns.loadoutName(ns.loadout())
   local i = list[1]
   local zone = i[lang == "de" and "zd" or "z"]
-  top(i.art and i or ns.scene(i.map), ns.place(list), (zone and zone .. ", " or "") .. ns.levels(i) .. "\n|cff75e05f" .. (total == 0 and L.noups or (total == 1 and L.oneFor or L.nFor):format(total == 1 and who or total, who)) .. "|r")
+  local ch
+  if #list == 1 and total > 0 then ch = ns.chanceText(ns.chance(i, data)) end
+  if #list > 1 and total > 0 then
+    local wing, text = ns.bestWing(list)
+    ch = text and L.bestWing:format(wing, text)
+  end
+  top(i.art and i or ns.scene(i.map), ns.place(list), (zone and zone .. ", " or "") .. ns.levels(i) .. "\n|cff75e05f" .. (total == 0 and L.noups or (total == 1 and L.oneFor or L.nFor):format(total == 1 and who or total, who)) .. "|r" .. (ch and "\n" .. ch or ""))
   for _, d in ipairs(data) do
     n = n + 1
     if d.head then
@@ -476,7 +486,7 @@ local function frame(goals)
   backBtn.label:SetText("‹ " .. L.back)
   clearBtn.label:SetText(L.clear)
   local by = ns.order()
-  sortBtn.label:SetText(L.sort:format(by == "ups" and L.sortUps or by == "name" and L.sortName or L.sortLevel))
+  sortBtn.label:SetText(L.sort:format(by == "ups" and L.sortUps or by == "chance" and L.sortCh or by == "name" and L.sortName or L.sortLevel))
   box.frame:SetShown(goals)
   box.ph:SetText(L.search)
   box.ph:SetShown(box:GetText() == "")
@@ -815,7 +825,7 @@ local function build()
   sortBtn = ns.button(win, 200, 26, "dark")
   sortBtn:SetPoint("TOPLEFT", 14, -154)
   sortBtn:SetScript("OnClick", function()
-    GearCompassDB.order = ({ ups = "level", level = "name", name = "ups" })[ns.order()]
+    GearCompassDB.order = ({ ups = "chance", chance = "level", level = "name", name = "ups" })[ns.order()]
     scroll:to(0)
     ns.refresh()
   end)

@@ -452,12 +452,13 @@ type LootItem struct {
 	Low    bool    `json:"low,omitempty"` // below the armor the class can wear
 }
 type LootBoss struct {
-	Name  Name       `json:"name"`
-	Enc   int        `json:"enc,omitempty"`
-	Look  int        `json:"look,omitempty"`
-	Kind  string     `json:"kind"`
-	Seen  int        `json:"seen"`
-	Items []LootItem `json:"items"`
+	Name   Name       `json:"name"`
+	Enc    int        `json:"enc,omitempty"`
+	Look   int        `json:"look,omitempty"`
+	Kind   string     `json:"kind"`
+	Seen   int        `json:"seen"`
+	Chance float64    `json:"chance"` // that a kill drops an upgrade
+	Items  []LootItem `json:"items"`
 }
 type LootQuest struct {
 	Step  QStep      `json:"step"`
@@ -473,6 +474,8 @@ type InstView struct {
 	Unit   string      `json:"unit"`
 	Total  int         `json:"total"`
 	Tally  *Tally      `json:"tally,omitempty"` // from the player's own runs
+	Chance float64     `json:"chance"`          // that a run drops an upgrade, 0 to 1
+	Avg    float64     `json:"avg"`             // how many it drops on average
 }
 type InstSum struct {
 	Dungeon
@@ -482,6 +485,8 @@ type InstSum struct {
 	Fit    int        `json:"fit"`           // 0 fits the level, 1 too low, 2 too high
 	Top    []LootItem `json:"top,omitempty"` // the best of it, for the card
 	Bosses int        `json:"bosses"`
+	Chance float64    `json:"chance"`
+	Avg    float64    `json:"avg"`
 }
 
 func (d *DB) instance(key string) *fInst {
@@ -560,6 +565,8 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst, all bool) *InstView {
 	v := &InstView{Dungeon: *d.dungeonOf(in, -1), Key: in.Name, Reqs: []Req{}, Bosses: []LootBoss{}, Quests: []LootQuest{}}
 	if r != nil {
 		v.Unit = r.Unit
+		p, a := d.runChance(in, upgradeFor(r))
+		v.Chance, v.Avg = round2(p), round2(a)
 	}
 	if in.Min > 1 {
 		q := levelReq(c, in.Min, "dungeon")
@@ -586,6 +593,10 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst, all bool) *InstView {
 			}
 		}
 		sortLoot(x.Items)
+		if b.Kind == "boss" || b.Kind == "rare" {
+			p, _ := d.chanceOf(in, bi, upgradeFor(r))
+			x.Chance = round2(p)
+		}
 		v.Bosses = append(v.Bosses, x)
 	}
 	for _, id := range d.instQuests(c, in) {
@@ -662,6 +673,8 @@ func (d *DB) instList(c *Char, r *Rater) []InstSum {
 				s.Bosses++
 			}
 		}
+		p, a := d.runChance(in, upgradeFor(r))
+		s.Chance, s.Avg = round2(p), round2(a)
 		out = append(out, s)
 	}
 	return out
@@ -835,11 +848,20 @@ func (d *DB) dataLua(chars map[string]*Char, loadouts func(*Char) []*Loadout) []
 			var l []string
 			for _, e := range d.bossLoot[instRef{in, bi}] {
 				if d.g.Items[strconv.Itoa(e.id)] != nil {
-					l = append(l, strconv.Itoa(e.id), strconv.FormatFloat(e.chance, 'f', -1, 64))
+					ch := strconv.FormatFloat(e.chance, 'f', -1, 64)
+					if e.token {
+						ch = "-1"
+					}
+					l = append(l, strconv.Itoa(e.id), ch)
 				}
 			}
 			if len(l) > 0 {
-				fmt.Fprintf(&b, " { en = %s, de = %s, k = %s, look = %d, %s },\n", q(x.Name), q(nm(x.Name, x.Names["deDE"]).De), q(x.Kind), x.look(), strings.Join(l, ","))
+				more := "" // for the chance of a run: how often the boss is in it, pieces per kill, and kills this is known from
+				if r := d.rate(in, bi); r > 0 {
+					drops, kills := d.dropsOf(in, bi)
+					more = fmt.Sprintf(" r = %.4g, d = %g, s = %g,", r, drops, kills)
+				}
+				fmt.Fprintf(&b, " { en = %s, de = %s, k = %s, look = %d,%s %s },\n", q(x.Name), q(nm(x.Name, x.Names["deDE"]).De), q(x.Kind), x.look(), more, strings.Join(l, ","))
 			}
 		}
 		b.WriteString("}, q = {\n")

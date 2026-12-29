@@ -63,7 +63,7 @@ def rect(o,seen=()):
     def fin(P,size):
         a,b,n,k0=span(P,size); return a-k0*n,a-k0*n+n
     if o.kind=='FontString':
-        if len(X)<2 and w is None: w=font(o)[0].getlength(plain(o.text))/Z if o.text else 0
+        if len(X)<2 and w is None: w=max(font(o)[0].getlength(x) for x in plain(o.text).split('\n'))/Z if o.text else 0
         x0,x1=fin(X,w); ls=wrapped(o,x1-x0); need=lh(o)*len(ls)
         if len(Y)>1:
             y0,y1=fin(Y,None)
