@@ -13,6 +13,7 @@ local always -- also outside of dungeons
 local before
 local inDungeon, linger = false, 0
 local walked, walkedAt = 0, nil -- yards on foot
+local news = 0 -- what has happened since the game last wrote its log
 
 local function crc(b, from, to)
   local c = 65535
@@ -150,8 +151,14 @@ local function walk()
   local now = GetTime()
   local speed = plain(GetUnitSpeed, "player")
   if type(speed) ~= "number" then speed = plain(IsPlayerMoving) and 7 or 0 end
-  if walkedAt then walked = (walked + speed * math.min(0.5, now - walkedAt)) % 128 end
+  if walkedAt then
+    local d = speed * math.min(0.5, now - walkedAt)
+    walked, news = (walked + d) % 128, news + d
+  end
   walkedAt = now
+  -- a fight or some steps: the log has a new place by now
+  if plain(UnitAffectingCombat, "player") then news = news + 1 end
+  if news >= 10 and ns.writeLog() then news = 0 end
 end
 
 local slow, whose, TURNS = 0, 0, { 1, 2, 4, 5 }

@@ -330,6 +330,18 @@ local function startLog()
   end
 end
 
+-- The game keeps the log to itself for a minute or two before it writes it to the disk. Asking for the log again while it
+-- is on makes it write what it has. The game allows five calls in ten seconds for all addons together, so this asks once
+-- in ten, and only where this addon has started the log: somebody's own log stays as it is.
+local asked = 0
+function ns.writeLog()
+  local now = GetTime()
+  if not mine or now - asked < 10 then return false end
+  asked = now
+  try(LoggingCombat, true)
+  return true
+end
+
 -- the hint on entering: one line per item, so nothing can run out of the box
 local banner
 local function buildBanner()

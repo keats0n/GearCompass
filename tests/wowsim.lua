@@ -94,7 +94,7 @@ function issecretvalue(v) return v == "SECRET" end
 function GetLocale() return "deDE" end
 SIM.began = os.time()
 function GetServerTime() return SIM.now + os.time() - SIM.began end
-function UnitName(u) if u and u ~= "player" then local p = SIM.party[u]; return p[1], p[3] end return "Te\"stheld" end
+function UnitName(u) if u and u ~= "player" then local p = SIM.party[u]; return p[1], p[3] end return "Te\"stheld", SIM.surname end
 function GetRealmName() return "Everlook" end
 function UnitLevel() return SIM.level end
 function UnitFactionGroup() return "Horde", "Horde" end

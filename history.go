@@ -260,6 +260,57 @@ type DropView struct {
 
 var classIDs = map[string]int{"WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9, "DRUID": 11}
 
+// person brings the ways the game writes one name together: characters have a surname, which it puts behind a blank or a
+// dash or leaves out. The player is just the first name.
+func (r *Run) person(who string) string {
+	me, _, _ := strings.Cut(r.Char, "-")
+	split := func(s string) (string, string) {
+		if i := strings.IndexAny(s, " -"); i > 0 {
+			return s[:i], strings.TrimSpace(s[i+1:])
+		}
+		return s, ""
+	}
+	first, rest := split(who)
+	for i, m := range r.Group { // the player always comes first in the group
+		f, l := split(m[0])
+		if f != first || l == "" {
+			continue
+		}
+		if first != me && rest == "" {
+			rest = l
+		}
+		if first == me && i > 0 && l == rest {
+			return first + " " + rest // somebody else of the same first name
+		}
+	}
+	if first == me || rest == "" {
+		return first
+	}
+	return first + " " + rest
+}
+
+// drops lists what dropped, everything once: up to 1.2.0 an item was written down twice if the game told of its new owner
+// with and without the surname.
+func (r *Run) drops() (out []*RunDrop) {
+	raw := map[*RunDrop]string{}
+	for _, x := range r.Drops {
+		c := *x
+		c.Who = r.person(x.Who)
+		twin := slices.IndexFunc(out, func(o *RunDrop) bool {
+			return c.Who != "" && o.ID == c.ID && o.Who == c.Who && raw[o] != x.Who && max(o.T-c.T, c.T-o.T) < 600 && (o.Enc == 0 || c.Enc == 0 || o.Enc == c.Enc)
+		})
+		if twin < 0 {
+			raw[&c] = x.Who
+			out = append(out, &c)
+			continue
+		}
+		o := out[twin]
+		o.T, o.Enc, o.N = min(o.T, c.T), max(o.Enc, c.Enc), max(o.N, c.N)
+		o.Class, o.Roll, o.Name = cmp.Or(o.Class, c.Class), cmp.Or(o.Roll, c.Roll), cmp.Or(o.Name, c.Name)
+	}
+	return
+}
+
 func (d *DB) runInst(r *Run) *fInst {
 	var best *fInst
 	most := -1
@@ -358,7 +409,10 @@ func (d *DB) dropView(r *Run, x *RunDrop) DropView {
 func (d *DB) runView(r *Run) RunView {
 	v := RunView{ID: r.id(), Char: r.Char, Map: r.Map, Name: nm(r.Name, r.Name), Start: r.Start, End: r.End, Group: []MateView{}, Boss: []RunBoss{}, Rest: []DropView{}}
 	for _, m := range r.Group {
-		v.Group = append(v.Group, MateView{m[0], classIDs[m[1]]})
+		m[0] = r.person(m[0])
+		if !slices.ContainsFunc(v.Group, func(x MateView) bool { return x.Name == m[0] }) {
+			v.Group = append(v.Group, MateView{m[0], classIDs[m[1]]})
+		}
 	}
 	in := d.runInst(r)
 	if in == nil {
@@ -366,7 +420,7 @@ func (d *DB) runView(r *Run) RunView {
 			v.Boss = append(v.Boss, RunBoss{Enc: int(k[0]), Kind: "boss", T: k[1], Drops: []DropView{}})
 		}
 		v.Down = len(r.Kills)
-		for _, x := range r.Drops {
+		for _, x := range r.drops() {
 			v.Rest = append(v.Rest, d.dropView(r, x))
 		}
 		return v
@@ -399,7 +453,7 @@ func (d *DB) runView(r *Run) RunView {
 			}
 		}
 	}
-	for _, x := range r.Drops {
+	for _, x := range r.drops() {
 		if bi := d.source(r, in, x); bi >= 0 {
 			k := boss(bi, x.T)
 			v.Boss[k].Drops = append(v.Boss[k].Drops, d.dropView(r, x))
@@ -443,7 +497,7 @@ func (h *History) tally(d *DB, inst string) *Tally {
 		for _, k := range r.Kills {
 			t.Kills[int(k[0])]++
 		}
-		for _, x := range r.Drops {
+		for _, x := range r.drops() {
 			enc := 0
 			if bi := d.source(r, in, x); bi >= 0 {
 				if enc = in.Bosses[bi].Encounter; enc == 0 {

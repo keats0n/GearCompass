@@ -31,6 +31,30 @@ type Loadout struct {
 	r     *Rater
 }
 
+// worth tells how much of an upgrade an item on the list is: for the gear the window looks at, and if it is none there, for
+// another gear of the player. Lists often hold things for both specializations.
+func (v *ItemView) worth(d *DB, c *Char, at *Loadout, all []*Loadout) {
+	if v.Mat || v.State == "owned" {
+		return
+	}
+	for _, l := range append([]*Loadout{at}, all...) {
+		g, ok := l.r.gain(v.ID)
+		if !ok || g.Beaten != 0 && v.Gain != nil {
+			continue
+		}
+		v.Gain, v.Unit, v.Beaten, v.Off = &g, l.r.Unit, nil, nil
+		if l.b != at.b {
+			n := nm(l.b.N, l.b.De)
+			v.Off = &n
+		}
+		if g.Beaten == 0 {
+			return
+		}
+		n := c.ownName(d, g.Beaten)
+		v.Beaten = &n
+	}
+}
+
 func (l *Loadout) label() Name {
 	if l.Name != "" {
 		return Name{l.Name, l.Name}

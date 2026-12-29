@@ -399,6 +399,9 @@ func (a *App) state(key, lo string) map[string]any {
 		}
 		if p := pickLoadout(l, lo); p != nil {
 			chosen = p.Key
+			for _, v := range items {
+				v.worth(a.db, c, p, l)
+			}
 		}
 	}
 	return map[string]any{"los": los, "others": others, "lo": chosen, "version": version, "chars": chars, "char": cur, "items": items, "lists": append([]string{}, lists...), "local": len(a.cfg.Local.List), "mats": a.matsOn(cur, on), "lang": a.cfg.Lang, "wowDir": a.cfg.WowDir,
@@ -560,6 +563,9 @@ func (a *App) routes(port string) http.Handler {
 		v := a.db.instView(c, chosen(r, c).r, in, q.Get("all") != "")
 		if t := a.hist.tally(a.db, in.Name); t.Runs > 0 {
 			v.Tally = t
+			if q.Get("all") != "" {
+				a.db.addOwn(v, in, c, chosen(r, c).r, a.hist)
+			}
 		}
 		return v
 	})

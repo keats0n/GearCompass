@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -449,7 +451,8 @@ type LootItem struct {
 	Gain   *Gain   `json:"gain,omitempty"`
 	Over   *Name   `json:"over,omitempty"`
 	Beaten *Name   `json:"beaten,omitempty"`
-	Low    bool    `json:"low,omitempty"` // below the armor the class can wear
+	Low    bool    `json:"low,omitempty"`  // below the armor the class can wear
+	Kind   string  `json:"kind,omitempty"` // what is no gear: mat, recipe, quest, other
 }
 type LootBoss struct {
 	Name   Name       `json:"name"`
@@ -547,6 +550,83 @@ func (d *DB) lootItem(r *Rater, c *Char, id int, chance float64) (LootItem, bool
 	return x, x.Goal || x.Gain != nil
 }
 
+// sideItem is loot that is no gear: patterns, quest items, materials.
+func (d *DB) sideItem(c *Char, id int, chance float64) LootItem {
+	n := d.itemName(id)
+	if n.En == "" {
+		return LootItem{}
+	}
+	x := LootItem{ID: id, Name: n, Q: d.quality(id), Chance: chance, Kind: "other"}
+	switch k := strconv.Itoa(id); {
+	case d.g.Materials[k] != nil:
+		x.Kind = "mat"
+	case d.g.Ritems[k] != nil:
+		x.Kind = "recipe"
+	case d.q.Items[k] != nil:
+		x.Kind = "quest"
+	}
+	if c != nil {
+		_, on := c.List[id]
+		x.Goal = on && !c.has(id) && c.List[id].G == 0
+	}
+	return x
+}
+
+// addOwn puts what the player's own runs have brought and our data does not know into the full list of a dungeon.
+func (d *DB) addOwn(v *InstView, in *fInst, c *Char, r *Rater, h *History) {
+	const most = 25 // of what other creatures drop there is no end
+	names := map[int]string{}
+	for _, run := range h.Runs {
+		for _, x := range run.Drops {
+			if x.Name != "" {
+				names[x.ID] = x.Name
+			}
+		}
+	}
+	trash := slices.IndexFunc(v.Bosses, func(b LootBoss) bool { return b.Kind == "trash" })
+	for enc, items := range v.Tally.Items {
+		at := slices.IndexFunc(in.Bosses, func(b *fBoss) bool { return enc > 0 && b.Encounter == enc })
+		if enc < 0 && -1-enc < len(in.Bosses) {
+			at = -1 - enc
+		}
+		if at < 0 {
+			if trash < 0 {
+				trash = len(v.Bosses)
+				v.Bosses = append(v.Bosses, LootBoss{Kind: "trash", Items: []LootItem{}})
+			}
+			at = trash
+		}
+		b := &v.Bosses[at]
+		look := v.Bosses[at : at+1]
+		if enc == 0 {
+			look = v.Bosses // of other creatures only what is on nobody's list
+		}
+		var more []LootItem
+		for id := range items {
+			if slices.ContainsFunc(look, func(b LootBoss) bool {
+				return slices.ContainsFunc(b.Items, func(i LootItem) bool { return i.ID == id })
+			}) {
+				continue
+			}
+			i, _ := d.lootItem(r, c, id, 0)
+			if i.ID == 0 {
+				i = d.sideItem(c, id, 0)
+			}
+			if i.ID == 0 && names[id] != "" {
+				i = LootItem{ID: id, Name: nm(names[id], names[id]), Q: d.quality(id), Kind: "other"}
+			}
+			if i.ID != 0 {
+				more = append(more, i)
+			}
+		}
+		slices.SortFunc(more, func(x, y LootItem) int {
+			return cmp.Or(cmp.Compare(items[y.ID].N, items[x.ID].N), cmp.Compare(items[y.ID].Last, items[x.ID].Last), cmp.Compare(x.ID, y.ID))
+		})
+		b.Items = append(b.Items, more[:min(most, len(more))]...)
+		sortLoot(b.Items)
+	}
+}
+
 func sortLoot(l []LootItem) {
 	g := func(x LootItem) float64 {
 		if x.Gain == nil {
@@ -583,7 +663,11 @@ func (d *DB) instView(c *Char, r *Rater, in *fInst, all bool) *InstView {
 		d.missingBoss(b)
 		x := LootBoss{Name: nm(b.Name, b.Names["deDE"]), Enc: b.Encounter, Look: b.look(), Kind: b.Kind, Seen: b.Seen, Items: []LootItem{}}
 		for _, l := range d.bossLoot[instRef{in, bi}] {
-			if i, ok := d.lootItem(r, c, l.id, l.chance); ok || all && i.ID != 0 {
+			i, ok := d.lootItem(r, c, l.id, l.chance)
+			if all && i.ID == 0 {
+				i = d.sideItem(c, l.id, l.chance)
+			}
+			if ok || all && i.ID != 0 {
 				i.Token = l.token
 				x.Items = append(x.Items, i)
 				if i.Gain != nil && i.Beaten == nil && !seen[l.id] {

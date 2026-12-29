@@ -140,7 +140,7 @@ LUA,ns=g['client'](open(g['sv'],encoding='utf-8').read()); G=LUA.globals()
 def shot(name,root,m=14):
     R.clear(); r=rect(root); im=draw(root,(round(r[2]-r[0])+2*m,round(r[3]-r[1])+2*m),(r[0]-m,r[3]+m),back); im.convert('RGB').save(f'{OUT}/{name}.png')
 if LANG=='en': G.GearCompassDB.lang='en'
-LUA.execute('SlashCmdList.GEARCOMPASS("")'); W=G.GearCompassFrame; shot('goals',W)
+LUA.execute('function UnitLevel() return 60 end; SlashCmdList.GEARCOMPASS("")'); W=G.GearCompassFrame; shot('goals',W)
 row=lambda t:next(k for f in W.kids.values() if f.kind=='ScrollFrame' for c in f.kids.values() for k in c.kids.values() if k.shown and k.name and k.name.text and t in k.name.text)
 bar=next(k for k in W.kids.values() if k.kind=='ScrollFrame'); bar.to(bar,99999); shot('goals2',W); bar.to(bar,0)
 LUA.execute('GearCompassSearch:SetText("sch")'); shot('search',W); LUA.execute('GearCompassSearch:SetText("")')

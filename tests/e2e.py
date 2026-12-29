@@ -292,16 +292,20 @@ L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_W
 L6.execute('SIM_FIRE("ENCOUNTER_END",3068,"The Beast",1,10,1)'); play(30); ok(get('live')['down']==[3068],'a kill in the new run')
 L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Stratholme has been reset.")'); ok(ns6.me.run is not None,'another dungeon was reset'); L6.execute('SIM_FIRE("CHAT_MSG_SYSTEM","Blackrock Spire has been reset.")'); ok(ns6.me.run is None,'this one was reset: nothing is kept')
 L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); play(6); ok(get('live')['down']==[],'and the app starts anew'); L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
-# ---- between the chunks of the log the arrow goes as far as the player runs
-L6.execute('SIM.room=""; SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); play(8); a0=get('live'); play(10); a1=get('live'); ok(not a1.get('guess') and a1['pos']['x']==a0['pos']['x'],'standing still: the arrow stays')
-L6.execute('SIM.speed=7'); play(60); L6.execute('SIM.speed=0'); play(3); a2=get('live'); yd=((a2['pos']['x']-a1['pos']['x'])**2+(a2['pos']['y']-a1['pos']['y'])**2)**.5
-ok(a2.get('guess') and not a2['pos']['exact'] and yd>.01 and 'face' in a2,'running: it goes along the way, and says it is a guess (%.3f)'%yd)
-L6.execute('SIM.combat=true; SIM.speed=7'); play(20); a3=get('live'); ok(abs(a3['pos']['x']-a2['pos']['x'])<.004,'running about in a fight does not count'); L6.execute('SIM.combat=false; SIM.speed=0; SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
+# ---- between the chunks of the log the place stays what it is; only the circle around it grows, whichever way the player runs
+L6.execute('SIM.room=""; SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); play(8); a0=get('live'); play(10); a1=get('live'); ok(a1['pos']['x']==a0['pos']['x'] and a1['moved']==0 and 'face' not in a1,'standing still: the place stays, and no arrow without a direction')
+L6.execute('SIM.speed=7'); play(45); L6.execute('SIM.speed=0'); play(3); a2=get('live')
+ok((a2['pos']['x'],a2['pos']['y'])==(a1['pos']['x'],a1['pos']['y']) and 25<a2['moved']<65 and a2['reach']>a1.get('reach',0) and 'face' not in a2,'running: the place does not move by itself, the circle grows (%d yards)'%a2['moved'])
+L6.execute('SIM.combat=true; SIM.speed=7'); play(20); a3=get('live'); ok(a3['moved']==a2['moved'],'running about in a fight does not count')
+# the log is asked for as often as the game allows, and only the one this addon has started
+n0=L6.eval('SIM.logcalls or 0'); t0=L6.eval('GetTime()'); play(300); n1=L6.eval('SIM.logcalls or 0'); t1=L6.eval('GetTime()'); ok(n1-n0>=1 and n1-n0<=(t1-t0)/10+1,'the game is told to write its log: %d times in %d seconds'%(n1-n0,t1-t0))
+L6.execute('SIM.combat=false; SIM.speed=0'); play(120); n0=L6.eval('SIM.logcalls'); play(200); ok(L6.eval('SIM.logcalls')<=n0+1,'but not while nothing happens')
+L6.execute('SIM.zone=nil; SIM.map=0; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()==''); play(50)
 # ---- what drops and who gets it
 runs=lambda k='':get('runs'+('?key='+k if k else ''))
 old=len(runs()['runs']); ok(old>=2 and runs()['runs'][0]['key']=='Upper Blackrock Spire' and [b['enc'] for b in runs()['runs'][0]['bosses']]==[3068],'the runs so far are in the history, with their kills')
 NAMES=json.load(gzip.open(HERE+'/../data/gear.json.gz'))['items']; LK=lambda i,n=None,c='ff0070dd':'|c%s|Hitem:%d::::::::60:::::|h[%s]|h|r'%(c,i,n or NAMES[str(i)]['n'])
-L6.execute('SIM.party={party1={"Grimtotem","Warrior"},party2={"Zul-Ära","Priest","Anderer Realm"},party3={"Hexana","Mage"}}; SIM.target=nil')
+L6.execute('SIM.surname="Zozag"; SIM.party={party1={"Grimtotem","Warrior"},party2={"Zulära","Priest","Mond"},party3={"Hexana","Mage"}}; SIM.target=nil')
 L6.execute('SIM.zone="Blackrock Spire"; SIM.map=229; SIM_FIRE("PLAYER_ENTERING_WORLD")'); hold(lambda:here()!=''); L6.execute('SIM.target="Creature-0-4442-229-888-9816-0001"; SIM_FIRE("PLAYER_TARGET_CHANGED")')
 fire=lambda e,*a:L6.globals().SIM_FIRE(e,*a)
 fire('CHAT_MSG_LOOT','Grimtotem receives loot: '+LK(12607,'Brilliant Chromatic Scale','ff1eff00')+'.'); fire('CHAT_MSG_LOOT','You receive loot: '+LK(2589,'Linen Cloth','ffffffff')+'x3.')
@@ -312,15 +316,16 @@ def drop(k,item,who=None,cls=None,state=0,roll=None,me=False,passed=False):
     w='nil' if not who else '{playerName="%s",playerClass="%s",isSelf=%s,state=%d,roll=%s,isWinner=true,playerGUID="x"}'%(who,cls,str(me).lower(),state,roll or 'nil')
     L6.execute('SIM.hist[3063]=SIM.hist[3063] or {}; SIM.hist[3063][%d]={lootListKey=%d,itemHyperlink="%s",winner=%s,allPassed=%s}; SIM_FIRE("LOOT_HISTORY_UPDATE_DROP",3063,%d)'%(k,k,LK(item),w,str(passed).lower(),k))
 drop(1,12590); drop(2,12939); drop(3,12939)
-drop(1,12590,'Te\\"stheld','SHAMAN',0,97,me=True); drop(2,12939,'Zul-Ära-AndererRealm','PRIEST',3,41); drop(3,12939,passed=True)
-fire('CHAT_MSG_LOOT','You receive loot: '+LK(12590)+'.'); fire('CHAT_MSG_LOOT','Zul-Ära-AndererRealm receives loot: '+LK(12939)+'.')
+drop(1,12590,'Te\\"stheld','SHAMAN',0,97,me=True); drop(2,12939,'Zulära-Mond','PRIEST',3,41); drop(3,12939,passed=True)
+fire('CHAT_MSG_LOOT','You receive loot: '+LK(12590)+'.'); fire('CHAT_MSG_LOOT','Zulära Mond receives loot: '+LK(12939)+'.')
 fire('CHAT_MSG_LOOT','Hexana receives loot: '+LK(8126,"Myrmidon's Breastplate of the Monkey",'ff1eff00')+'.')
+L6.globals().SIM_FIRE('ENCOUNTER_LOOT_RECEIVED',3063,12590,LK(12590),1,'Te"stheld Zozag','SHAMAN'); # the same person by the full name
 t0=time.time()
 ok(hold(lambda:(lambda r:len(r['rest'])==2 and r['bosses'] and len(r['bosses'][0]['drops'])==3 and any(x.get('roll')=='p' for x in r['bosses'][0]['drops']))(runs()['runs'][0]),150),'drops arrive while playing, after %.1f s'%(time.time()-t0)); r=runs()['runs'][0]
 dr={(x['id'],x.get('who'),x.get('class'),x.get('me',False),x.get('roll')) for x in r['bosses'][0]['drops']}
-ok(len(runs()['runs'])==old+1 and r['bosses'][0]['enc']==3063 and dr=={(12590,'Te"stheld',7,True,'n97'),(12939,'Zul-Ära-AndererRealm',5,False,'g41'),(12939,None,None,False,'p')},'who got what, with the roll, each item once: '+str(dr))
+ok(len(runs()['runs'])==old+1 and r['bosses'][0]['enc']==3063 and dr=={(12590,'Te"stheld',7,True,'n97'),(12939,'Zulära Mond',5,False,'g41'),(12939,None,None,False,'p')},'who got what, with the roll, each item once: '+str(dr))
 ok({(x['id'],x['who'],x['class'],x['name']['en']) for x in r['rest']}=={(12607,'Grimtotem',1,r['rest'][[x['id'] for x in r['rest']].index(12607)]['name']['en']),(8126,'Hexana',8,"Myrmidon's Breastplate of the Monkey")},'other loot, with random endings; cloth is left out: '+str([(x['id'],x['who'],x['name']['en']) for x in r['rest']]))
-ok([m['name'] for m in r['group']]==['Te"stheld','Grimtotem','Zul-Ära-AndererRealm','Hexana'] and [m['class'] for m in r['group']]==[7,1,5,8],'who was there: '+str(r['group']))
+ok([m['name'] for m in r['group']]==['Te"stheld','Grimtotem','Zulära Mond','Hexana'] and [m['class'] for m in r['group']]==[7,1,5,8],'who was there: '+str(r['group']))
 ok(get('live')['run']['id']==r['id'],'the live page has the drops too')
 T=runs('Upper%20Blackrock%20Spire')['tally']; ok(T['runs']==old+1 and T['kills']['3068']>=2 and T['items']['3063']['12939']['n']==2 and T['items']['3063']['12590']['mine']==1,'what the runs add up to: '+str(T['kills']))
 ok(get('instance?key=Upper%20Blackrock%20Spire&char='+key_q)['tally']['runs']==old+1,'the page of the dungeon has it')

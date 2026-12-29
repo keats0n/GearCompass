@@ -290,8 +290,8 @@ local function drawGoals()
     else text[1] = info and info[ns.lang()] end
     if #text == 0 and rl and rl > 0 then text[1] = LEVEL .. " " .. rl end
     r.info:SetText(table.concat(text, ", "))
-    r.tag:SetText(e and ns.done(id) and L.have2 or e and e.n and (owned[id] or 0) .. " / " .. e.n or g and chance and "+" .. ns.num(g) or "")
-    r.unit:SetText(g and chance and not (e and ns.done(id)) and ns.unit() or "")
+    r.tag:SetText(e and ns.done(id) and L.have2 or e and e.n and (owned[id] or 0) .. " / " .. e.n or g and "+" .. ns.num(g) or "")
+    r.unit:SetText(g and not (e and (e.n or ns.done(id))) and ns.unit() or "")
     if e and e.n and not ns.done(id) then r.tag:SetTextColor(ns.GOLD[1], ns.GOLD[2], ns.GOLD[3]) end -- green only when it is all there
     if hit then
       starred(r, id)

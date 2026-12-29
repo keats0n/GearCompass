@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// In dungeons the game tells neither place nor direction. The combat log has exact places, but it comes in chunks. In
-// between the addon counts how far the player has come, and the arrow goes that far along the way to the next boss.
+// In dungeons the game tells neither place nor direction. The combat log has exact places. In between the addon counts how
+// far the player has come. That gives a circle around the last place, not a new place: an arrow that went on along the
+// route ran ahead whenever somebody turned round.
 
 type step struct {
 	t time.Time
@@ -133,72 +134,6 @@ func (l *Live) walk(n int, now time.Time) {
 	}
 }
 
-// guess is where the player should be by now; it is the last known place when there is nothing to go by.
-func (l *Live) guess() *spot {
-	b := l.spot
-	if b == nil || l.g == nil || l.fight != 0 || l.out {
-		return b
-	}
-	d := l.walkedSince(b.t) * .9 // nobody runs quite straight
-	if d < 5 {
-		return b
-	}
-	at, off := l.passes(b.f, b.x, b.y)
-	if len(at) == 0 || off > 40 {
-		return b
-	}
-	// the way can come by here several times: the pass that fits how far the player was before
-	if l.base != b {
-		if len(at) > 1 && l.base != nil {
-			want := l.baseS + max(0, l.walkedSince(l.base.t)-l.walkedSince(b.t))*.9
-			at = []float64{slices.MinFunc(at, func(x, y float64) int {
-				if math.Abs(x-want) < math.Abs(y-want) {
-					return -1
-				}
-				return 1
-			})}
-		}
-	} else {
-		at = []float64{l.baseS}
-	}
-	from, goal, far := at[0], 0., math.Inf(1)
-	if n := l.next(); n != nil {
-		if to, o := l.passes(n.Floor, n.X, n.Y); len(to) > 0 && o < 80 {
-			for _, a := range at {
-				for _, z := range to {
-					c := z - a
-					if c < 0 {
-						c = -c * 3 // ahead rather than back
-					}
-					if c < far {
-						from, goal, far = a, z, c
-					}
-				}
-			}
-		}
-	}
-	l.base, l.baseS = b, from
-	s := from + min(d, 300)
-	if !math.IsInf(far, 1) {
-		if goal >= from {
-			// the arrow waits at the boss; somebody who keeps on running has left it out
-			s = max(min(s, goal), s-60)
-		} else {
-			s = max(from-min(d, 300), goal)
-		}
-	}
-	p, ok := l.onWay(s)
-	q, _ := l.onWay(from)
-	if !ok {
-		return b
-	}
-	x, y := p.x, p.y
-	if k := 1 - math.Abs(s-from)/30; k > 0 && p.f == b.f { // from beside the way back onto it
-		x, y = x+(b.x-q.x)*k, y+(b.y-q.y)*k
-	}
-	return &spot{f: p.f, x: x, y: y, t: b.t}
-}
-
 // between gives the part of the way that joins two places far apart, so the trail does not run through walls.
 func (l *Live) between(a, b *spot) (out []spot) {
 	w, h := l.scale(a.f)
@@ -236,19 +171,17 @@ func (l *Live) between(a, b *spot) (out []spot) {
 	return
 }
 
-// heading is which way the way goes there, as the game counts it: 0 is north, turning left.
-func (l *Live) heading(at *spot) float64 {
-	s, _ := l.passes(at.f, at.x, at.y)
-	w, h := l.scale(at.f)
-	if len(s) == 0 || w == 0 {
-		return math.NaN()
+// reach is how far the player can be from the last known place by now, in yards. The game tells how fast somebody moves in
+// a dungeon but not where to, so everything within that distance is possible and no direction is likelier than another.
+func (l *Live) reach() float64 {
+	if l.spot == nil {
+		return 0
 	}
-	a, _ := l.onWay(max(0, s[0]-3))
-	b, _ := l.onWay(s[0] + 3)
-	if a.f != b.f || a.x == b.x && a.y == b.y {
-		return math.NaN()
+	d := l.walkedSince(l.spot.t)
+	if !l.spot.exact {
+		d += 12 // a room or the place of a boss, not a point
 	}
-	return math.Atan2((a.x-b.x)*w, (a.y-b.y)*h)
+	return d
 }
 
 // ------------------------------------------------------------------ places learned from the log

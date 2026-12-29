@@ -66,17 +66,25 @@ local function another() -- the instance is a new one
   changed = changed + 1
 end
 
--- "Name-Realm" of one's own realm is just the name
-local function short(name)
-  name = val(name)
+-- Characters have a surname here. The game gives it as a second value where other versions give the realm, writes
+-- "Ana Smith" in the chat and "Ana-Smith" elsewhere, and leaves it out now and then. One person has to stay one person:
+-- others are "Ana Smith", the player is just the first name, as everywhere else in this addon.
+local function short(name, second)
+  name, second = val(name), val(second)
   if type(name) ~= "string" or name == "" then return nil end
-  local n, r = name:match("^([^%-]+)%-(.+)$")
-  if n then
-    r = r:gsub("%s", "") -- it comes with and without blanks
-    if ns.me and r == (ns.me.realm:gsub("%s", "")) then return n end
-    name = n .. "-" .. r
+  name = name:gsub("[|:,\n]", "")
+  local first, rest = name:match("^([^%s%-]+)[%s%-]+(.+)$")
+  first = first or name
+  rest = rest or type(second) == "string" and second ~= "" and second:gsub("[|:,\n]", "") or nil
+  local me = ns.me
+  if rest and me and (me.realm or "") ~= "" and rest:gsub("%s", "") == me.realm:gsub("%s", "") then rest = nil end
+  if me and first == me.name then
+    local ok, _, mine = pcall(UnitName, "player")
+    mine = ok and val(mine) or nil
+    if not rest or type(mine) ~= "string" or mine == "" or mine == rest then return first end
   end
-  return (name:gsub("[|:,\n]", ""))
+  if not rest and cur and cur.g then rest = ("," .. cur.g):match("," .. first:gsub("%p", "%%%0") .. " ([^:,]+):") end
+  return rest and first .. " " .. rest or first
 end
 
 local function group(run)
@@ -86,10 +94,9 @@ local function group(run)
     if not plain(UnitExists, unit) then return end
     local ok, name, realm = pcall(UnitName, unit)
     local okc, _, class = pcall(UnitClass, unit)
-    name, realm = ok and val(name), ok and val(realm)
+    name = ok and val(name)
     if not name or name == UNKNOWNOBJECT then return end
-    if type(realm) == "string" and realm ~= "" then name = name .. "-" .. realm end
-    name = short(name)
+    name = short(name, ok and realm or nil)
     if name and not seen[name] then seen[name] = true; l[#l + 1] = name .. ":" .. (okc and val(class) or "") end
   end
   one("player")

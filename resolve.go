@@ -181,6 +181,11 @@ type ItemView struct {
 	Zones    []Name         `json:"zones,omitempty"`
 	State    string         `json:"state"` // owned, ready, missing, unsure, closed, blocked, unknown
 	MapHints []int          `json:"maps,omitempty"`
+
+	Gain   *Gain  `json:"gain,omitempty"` // what it is worth for the gear the window looks at, else for the other specialization
+	Beaten *Name  `json:"beaten,omitempty"`
+	Unit   string `json:"unit,omitempty"`
+	Off    *Name  `json:"off,omitempty"` // the specialization, if it is not the one looked at
 }
 
 var standingFloor = []int{0, -42000, -6000, -3000, 0, 3000, 9000, 21000, 42000}

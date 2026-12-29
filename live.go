@@ -44,8 +44,6 @@ type Live struct {
 	steps  []step
 	stepN  int
 	stepAt time.Time
-	base   *spot   // the place the guess goes out from ...
-	baseS  float64 // ... and how far on the way that is
 
 	pull  int      // the fight in the log whose boss has not been seen yet
 	found []pulled // where bosses stood
@@ -250,11 +248,10 @@ func (l *Live) enterRoom(r *gRoom, t time.Time) {
 	if l.exact != nil && t.Sub(l.exact.t) < 15*time.Second && l.exact.f == int(b[0]) && inBox(b, l.exact.x, l.exact.y) {
 		return // known better
 	}
-	// the arrow may have come here by itself; otherwise the nearest part of the way that lies in the room
+	// the nearest part of the way that lies in the room
 	c := &spot{int(b[0]), (b[1] + b[3] + b[5] + b[7]) / 4, (b[2] + b[4] + b[6] + b[8]) / 4, false, t}
-	if q := l.guess(); q != nil {
+	if q := l.spot; q != nil {
 		if q.f == int(b[0]) && inBox(b, q.x, q.y) {
-			l.spot = &spot{q.f, q.x, q.y, false, t}
 			return
 		}
 		if at, _ := l.passes(q.f, q.x, q.y); len(at) > 0 {
@@ -598,6 +595,8 @@ func (l *Live) roomOf(h uint32) *gRoom {
 	return nil
 }
 
+const near, lost = 8., 80. // yards: still there, and too far away for a circle to say much
+
 type spotView struct {
 	F     int     `json:"f"`
 	X     float64 `json:"x"`
@@ -620,14 +619,17 @@ func (l *Live) view(now time.Time) map[string]any {
 	if l.name == "" {
 		return out
 	}
-	at, face := l.spot, l.face
-	if g := l.guess(); g != l.spot {
-		at, face = g, l.heading(g)
-		out["guess"] = true
-	}
-	out["pos"] = at.view(now)
-	if !math.IsNaN(face) {
-		out["face"] = math.Round(face*100) / 100
+	out["pos"] = l.spot.view(now)
+	if l.spot != nil {
+		far := l.reach()
+		out["moved"] = int(l.walkedSince(l.spot.t))
+		if w, _ := l.scale(l.spot.f); w > 0 && (far > near || !l.spot.exact) && far <= lost {
+			out["reach"] = math.Round(far/w*1e4) / 1e4
+		}
+		// which way somebody looks is only known where the log has just told it
+		if l.spot.exact && far <= near && !math.IsNaN(l.face) {
+			out["face"] = math.Round(l.face*100) / 100
+		}
 	}
 	if l.room != nil {
 		out["room"] = nm(l.room.N, l.room.De)

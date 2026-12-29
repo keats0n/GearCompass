@@ -268,7 +268,8 @@ function listBox(i){
   return h("div.listbox",null,h("span",null,t(i.onList?"l_is":"l_to")),l,num,i.onList?h("button.btn",{onclick(){change("remove",[i.id])}},t("onlist")):h("button.btn.prime",{onclick(){change("add",[i.id],l.value===NEW?"":l.value,num?Math.max(0,+num.value||0):0)}},t("add")));
 }
 const GROUPS=["ready","missing","unsure","closed","blocked","unknown","owned"];
-const order=l=>GROUPS.flatMap(g=>l.filter(i=>i.state===g).sort((a,b)=>N(a.name).localeCompare(N(b.name),lang)));
+const byName=(a,b)=>N(a.name).localeCompare(N(b.name),lang),byGain=(a,b)=>{const v=x=>!x.gain||x.beaten?-2:x.off?-1:0;return v(b)-v(a)||(v(a)>-2?b.gain.v-a.gain.v:0)||byName(a,b)}; // the best first, then what is for the other specialization
+const order=(l,by=byName)=>GROUPS.flatMap(g=>l.filter(i=>i.state===g).sort(by));
 
 function draw(){
   document.documentElement.classList.toggle("solo",solo);
@@ -660,17 +661,18 @@ function places(){
 }
 function listPage(){
   const l=S.items.filter(onLst),own=LST&&LST!=="",have=l.filter(i=>i.state==="owned").length;
+  const lohead=S.los.length>1&&l.some(i=>i.gain)?h("div.forgear",null,h("span",null,t("lo_for")),loSeg()):null;
   const head=hero("ruins",[h("h1",null,listName(LST)),h("p.sub",null,l.length?[t(l.length===1?"count1":"l_count",{n:l.length}),have?t("l_have",{n:have}):""].filter(Boolean).join(", "):t("l_empty"))],
     own?h("div.acts",null,h("button.btn",{onclick(){ask(t("l_rename"),LST,t("set_save"),async n=>{if(n===LST)return true;if(!n||!await listOp("rename",LST,n))return false;LST=n.split(/\s+/).join(" ");await load();return true})}},t("l_rename")),
       h("button.btn",{async onclick(e){const b=e.currentTarget;if(!b.sure){b.sure=1;b.textContent=t(l.length?"l_sure":"l_sure0",{x:t("goals")});return}if(await listOp("dellist",LST)){LST=null;await load()}}},t("l_del"))):null);
   if(!l.length)return [head,h("p.lead.gap",null,t("emptyS"))];
   const mt=l.filter(i=>i.mat);
-  return [head,plan(l),todo(mt)];
+  return [head,lohead,plan(l),todo(mt)];
 }
 // the list sorted by where to go: each dungeon with its bosses, then quests, vendors and crafts, last what is done
 function plan(l){
   const m=new Map(),got=[],put=(k,g,sk,sub,i)=>{if(!m.has(k))m.set(k,{...g,subs:new Map(),n:0});const o=m.get(k);if(!o.subs.has(sk))o.subs.set(sk,{...sub,l:[]});o.subs.get(sk).l.push(i);o.n++};
-  for(const i of order(l)){
+  for(const i of order(l,byGain)){
     if(i.state==="owned"){got.push(i);continue}
     const w=i.ways[0],d=w&&w.dungeon;
     if(i.state==="blocked")put("x",{r:8,name:t("g_blocked"),sc:"crypt"},"",{},i);
@@ -693,7 +695,7 @@ function plan(l){
     else if(w.t==="craft"&&(w.reqs||[]).some(r=>r.k==="recipe"&&r.s==="miss"))a.push(t("r_miss"));
     return a.filter(Boolean).join(", ")||t("slot")[i.slot]||""};
   const row=(i,s)=>{const say=i.mat&&i.state!=="owned"||!real()&&["ready","missing","unsure"].includes(i.state)||i.state==="owned"||i.state==="blocked"?"":t("gs_"+i.state),x=line2(i,s)===t("r_miss")?"":line2(i,s);
-    return h("li.loot.lst2",{class:"g"+i.q+(i.state==="owned"?" dim":"")},named(i,h("small",null,x,say?[x?", ":"",h("span.st",{class:i.state==="ready"?"ok":i.state==="missing"?"miss":"note"},line2(i,s)===t("r_miss")?t("r_miss"):say)]:null)),plus(i.id,true,N(i.name),true))};
+    return h("li.loot.lst2",{class:"g"+i.q+(i.state==="owned"?" dim":"")},named(i,h("small",null,x,say?[x?", ":"",h("span.st",{class:i.state==="ready"?"ok":i.state==="missing"?"miss":"note"},line2(i,s)===t("r_miss")?t("r_miss"):say)]:null)),gainTag(i,i.unit),plus(i.id,true,N(i.name),true))};
   const gs=[...m.values()].sort((a,b)=>a.r-b.r||b.n-a.n||a.name.localeCompare(b.name,lang));
   return [h("div.trips",{class:gs.length>2?"two":""},gs.map(g=>{const d=g.d,open=d&&insts0().find(x=>x.key===d.inst);
     return h("section.trip",null,h("header",null,d?view2(d):h("img.art",{src:`art/${g.sc}.jpg`,alt:""}),h("div",null,h("h2",null,d&&open!==null?h("button.linkish",{onclick(){go("dungeons",d.inst)}},g.name):g.name),
@@ -707,7 +709,7 @@ const about=p=>p<.05?"< "+pc(5):p>=.95?"> "+pc(95):t("ch_about",{p:pc(Math.round
 const perRun=(x,short)=>!x.avg?"":x.chance>=.95?t(short?"ch_avgS":"ch_avg",{n:nf(x.avg,1)}):t(short?"ch_runS":"ch_run",{p:about(x.chance)});
 const levels=d=>d.min===d.max?t("lv",{x:d.min}):t("lvrange",{a:d.min,b:d.max});
 function homePage(){
-  const c=S.chars.find(x=>x.key===S.char),open=S.items.filter(i=>i.state!=="owned"),now=order(open.filter(i=>i.state==="ready"||i.mat)).slice(0,6);
+  const c=S.chars.find(x=>x.key===S.char),open=S.items.filter(i=>i.state!=="owned"),now=order(open.filter(i=>i.state==="ready"||i.mat),byGain).slice(0,6);
   const head=c?hero(c.faction==="Horde"?"camp":"keep",h("div.who",null,crest(c.class,"m"),h("div",null,h("h1",null,c.name),h("p.sub",null,`${[t("cls")[c.class],t("lv",{x:c.level}),c.realm].filter(Boolean).join(", ")}. ${stand(c)}`),home&&home.here?h("p.big",null,t("h_here",{x:N(home.here)})):null)),home&&home.here?h("button.btn.prime",{onclick(){liveKey=null;go("live")}},t("lv_map")):null)
     :hero("snow",[h("h1",null,"GearCompass"),h("p.sub",null,t("h_sub"))]);
   const sec=(k,go2,label)=>h("h2.sec.more",null,h("span",null,t(k)),go2?h("button.linkish",{onclick:go2},label):null);
@@ -716,7 +718,7 @@ function homePage(){
   out.push(sec("goals",S.items.length?()=>go("goals",null,null):null,t("h_all",{n:S.items.length})));
   if(!S.items.length)out.push(h("p.lead",null,t("h_none")));
   else if(!now.length)out.push(h("p.lead",null,t(open.length?"h_nonow":"h_done")));
-  else out.push(c?h("p.lead",null,t("h_now")):null,h("div.panel",null,h("ul",null,now.map(i=>h("li.loot.lst",{class:"g"+i.q},named(i,h("small",null,way(i))),h("span"),plus(i.id,true,N(i.name)))))));
+  else out.push(c?h("p.lead",null,t("h_now")):null,h("div.panel",null,h("ul",null,now.map(i=>h("li.loot.lst",{class:"g"+i.q},named(i,h("small",null,way(i))),gainTag(i,i.unit),plus(i.id,true,N(i.name)))))));
   if(c&&home){
     if(!home.gear)out.push(h("p.notice.gap",null,t("nogear")));
     if(S.los.length>1)out.push(h("div.forgear",null,h("span",null,t("lo_for")),loSeg()));
@@ -845,10 +847,12 @@ function dungeon(){
   out.push(h("p.foot",null,t(c.level<60?"rate_low":"rate_max")));
   return out;
 }
+// how much of an upgrade something is
+const gainTag=(x,u)=>h("span.gain",{title:x.off?t("lo_for")+": "+N(x.off):null},x.gain&&!x.beaten?["+"+nf(x.gain.v,1)," ",h("small",null,unit(u))]:"");
 function loot(x,u,from,note){
   return h("li.loot",{class:(x.beaten||u===null?"dim ":"")+(listed(x.id)?"on ":"")+"g"+x.q},
     named(x,[x.goal?h("span.flag",null,t("i_isgoal")):null,h("small",null,from?h("span",null,from,", "):null,[t("slot")[x.slot],x.beaten?t("i_beaten",{x:N(x.beaten)}):x.gain?(x.over?t("i_over",{x:N(x.over)}):t("i_empty")):"",x.token?t("i_token"):"",x.gain&&x.gain.extra?t("i_extra"):""].filter(Boolean).join(", ")),note]),
-    h("span.gain",null,x.gain&&!x.beaten?["+"+nf(x.gain.v,1)," ",h("small",null,unit(u))]:""),
+    gainTag(x,u),
     h("span.ch",null,x.chance?pc(x.chance):""),
     plus(x.id,listed(x.id),N(x.name)));
 }
@@ -883,8 +887,8 @@ function bisPage(){
       F.slots.length?h("button.btn",{onclick(){setF({slots:[]})}},t("f_clear")):null),
     b.mine?h("div.bisline",null,meter(got,all,t("b_have",{a:got,n:all}),"xp"),want.length?h("button.btn.prime",{onclick(){change("add",want)}},t(want.length===1?"b_goal1":"b_goal",{n:want.length})):null):null,
     h("div.panel",null,sl.map(s=>{const p=s.items.filter(i=>i.pick),a=s.items.filter(i=>!i.pick);
-      return h("section.bis",null,h("b",null,t("grp")[s.slot]),h("div",null,p.map(x=>h("div.pick",{class:"g"+x.q},named(x,h("small",null,how(x))),plus(x.id,S.items.some(i=>i.id===x.id),N(x.name)))),
-        a.length?h("details.alts",{open:!p.length},h("summary",null,t(a.length===1?"b_alt1":"b_alt",{n:a.length})),a.map(x=>h("div.pick",null,named(x,h("small",null,how(x)),"s"),plus(x.id,S.items.some(i=>i.id===x.id),N(x.name))))):null))})),
+      return h("section.bis",null,h("b",null,t("grp")[s.slot]),h("div",null,p.map(x=>h("div.pick",{class:"g"+x.q},named(x,h("small",null,how(x))),x.state==="owned"?h("span"):gainTag(x,b.unit),plus(x.id,S.items.some(i=>i.id===x.id),N(x.name)))),
+        a.length?h("details.alts",{open:!p.length},h("summary",null,t(a.length===1?"b_alt1":"b_alt",{n:a.length})),a.map(x=>h("div.pick",null,named(x,h("small",null,how(x)),"s"),x.state==="owned"?h("span"):gainTag(x,b.unit),plus(x.id,S.items.some(i=>i.id===x.id),N(x.name))))):null))})),
     h("p.foot",null,t("b_foot"))];
 }
 
@@ -998,6 +1002,7 @@ function floorMap(){
     const l=lootOf(z),goal=l&&l.items.some(x=>x.goal),ups=l?l.items.filter(x=>x.gain&&!x.beaten).length:0;
     const b=h("button.lstop",{class:z.k,"aria-label":N(z.name),onclick(){liveSel=liveSel===k?"":k;liveUpdate(true)}},face(z.look,z.k==="boss"?"boss":"rare","m"),z.n?h("span.num",null,String(z.n)):null,goal?h("span.gs",null,starSvg()):null,h("span.lab",null,N(z.name),ups?h("i",null,"+"+ups):null));
     b.style.left=z.x*100+"%";b.style.top=z.y*100+"%";e.append(b);return b});
+  LP.far=h("div.lfar",{hidden:true});e.append(LP.far);
   LP.me=h("div.lme",{hidden:true},h("i"),(()=>{const v=svgEl("svg",{viewBox:"0 0 24 24"});v.append(svgEl("path",{d:"M12 2l7 19-7-5-7 5z"}));return v})());e.append(LP.me);
   LP.inner=e;box.replaceChildren(e);if(liveZ.auto!==false)fitMap(f);zoomMap();
 }
@@ -1038,20 +1043,53 @@ function placeNames(){
     if(q&&!side)taken.push(q);
   }
 }
+const forMe=x=>x.goal||x.gain&&!x.beaten;
+const byWorth=(x,y)=>(y.goal?1:0)-(x.goal?1:0)||(y.gain&&!y.beaten?y.gain.v:-1)-(x.gain&&!x.beaten?x.gain.v:-1)||(x.kind?1:0)-(y.kind?1:0)||(y.chance||0)-(x.chance||0)||y.q-x.q;
+// one piece of loot on the live page; got: what became of it in this run, n: how often it dropped in the runs before
+function lootLine(x,got,n){
+  const what=x.kind?t(x.kind==="other"?"lt_other":"k_"+x.kind):t("slot")[x.slot]||"",up=x.gain&&!x.beaten;
+  return h("li",{class:"g"+x.q+(x.goal?" goal":forMe(x)?" up":"")+(got?" got":"")},named(x,h("small",null,[x.goal?h("span.flag0",null,t("i_isgoal")):null,up?h("span.gain",null,"+"+nf(x.gain.v,1)+" "+unit(liveI&&liveI.unit)):null,up||x.goal&&!what?null:h("span",null,what),x.chance?h("span",null,pc(x.chance)):null,
+    got?h("span.ran",null,"✓ ",got.who?mate(got.who,got.class):t("lt_got")):n&&!x.chance?h("span",null,t("lt_seen",{n})):null]),"s"),plus(x.id,listed(x.id),N(x.name),true));
+}
 function bossPanel(){
   const c=curStop();if(!c)return null;
-  const [z,s]=c,b=lootOf(z),items=b?b.items.slice().sort((x,y)=>(y.goal?1:0)-(x.goal?1:0)||(y.gain&&!y.beaten?y.gain.v:-1)-(x.gain&&!x.beaten?x.gain.v:-1)||y.chance-x.chance):[];
-  const good=items.filter(x=>x.goal||x.gain&&!x.beaten),rest=items.filter(x=>!good.includes(x)),u=liveI&&liveI.unit;
-  const row=x=>h("li",{class:"g"+x.q+(x.goal?" goal":good.includes(x)?" up":"")},named(x,h("small",null,[x.goal?h("span.flag0",null,t("i_isgoal")):null,x.gain&&!x.beaten?h("span.gain",null,"+"+nf(x.gain.v,1)+" "+unit(u)):x.goal?null:t("slot")[x.slot]||"",x.chance?h("span",null,pc(x.chance)):null]),"s"),plus(x.id,listed(x.id),N(x.name),true));
+  const [z,s]=c,b=lootOf(z),items=b?b.items.slice().sort(byWorth):[];
+  const good=items.filter(forMe),rest=items.filter(x=>!good.includes(x)),row=x=>lootLine(x);
   return h("section.lboss",{class:"is-"+s},h("p.state",null,h("i"),t("ls_"+s)),figure(z.look,z.k,true),h("h2",null,N(z.name)),z.note&&N(z.note)?h("p.lnote",null,N(z.note)):null,
     good.length?h("section.lups",null,h("h3",null,t("ll_ups"),h("span",{title:t("ch_killS")},b.chance?t("ch_kill",{p:about(b.chance)}):String(good.length))),h("ul.lloot",null,good.map(row))):h("p.lnone",null,t(real()?"ll_none":"ll_all")),
     rest.length?h("details.lrest",{open:restOpen,ontoggle(e){restOpen=e.target.open;try{localStorage.gcRest=restOpen?"1":"0"}catch{}}},h("summary",null,t(real()?"ll_rest":"ll_rest0"),h("span",null,String(rest.length))),h("ul.lloot",null,rest.map(row))):null);
 }
-function showInList(k){ // without moving the page
-  const e=LP.list[k],l=e&&LP.scroll;if(!l||l.scrollHeight<=l.clientHeight+1)return;
-  const a=e.offsetTop-l.offsetTop,b=a+e.offsetHeight;
+// what this run has brought so far: boss by boss in the order they fell, what other creatures dropped at the end
+function runLoot(run){
+  if(!run)return [];
+  return [...run.bosses.filter(b=>b.drops.length).map(b=>({b,l:b.drops})),...(run.rest.length?[{b:null,l:run.rest}]:[])];
+}
+const lootHead=(b,extra)=>[b&&b.kind!=="trash"&&b.kind!=="shared"?face(b.look,b.kind,"s"):h("span.heap",null,starSvg()),h("b",null,!b||b.kind==="trash"?t("lt_trash"):b.kind==="shared"?t("shared"):N(b.name)||t("rn_boss1")),extra];
+// everything the dungeon can drop, in the same order
+function lootTable(){
+  if(!liveI)return null;
+  const run=mine()&&liveV.run,T=liveI.tally,stops=planD.stops,left=liveI.bosses.filter(b=>b.items.length),rows=[];
+  stops.forEach((z,k)=>{const b=lootOf(z);if(b&&left.includes(b)){left.splice(left.indexOf(b),1);rows.push({b,z,k})}});
+  const rank={boss:0,rare:1,shared:2,trash:3};
+  rows.push(...left.map(b=>({b})).sort((x,y)=>(rank[x.b.kind]??1)-(rank[y.b.kind]??1)));
+  const order=r=>r.z&&r.z.k==="boss"?0:r.b.kind==="trash"?3:r.b.kind==="shared"?2:1;
+  rows.sort((x,y)=>order(x)-order(y));
+  const drops=b=>!run?[]:b.kind==="trash"||b.kind==="shared"?run.rest:(run.bosses.find(r=>b.enc?r.enc===b.enc:N(r.name)===N(b.name))||{drops:[]}).drops;
+  const c=curStop();
+  return rows.map(({b,z,k})=>{
+    const got=drops(b),had=T&&T.items[b.enc||(b.kind==="trash"||b.kind==="shared"?0:-1-liveI.bosses.indexOf(b))],down=z&&isDown(z);
+    const head=lootHead(b,h("small",null,z&&z.k!=="boss"||b.kind==="rare"||b.opt?t(b.kind==="rare"||z&&z.k==="rare"?"ll_rare":"ll_opt"):null));
+    if(z&&z.n)head.unshift(h("span.no",null,String(z.n)));
+    return h("section",{class:(down?"done ":"")+(c&&z===c[0]?"now":"")},z?h("button.lthead",{title:t("lt_show"),onclick(){liveSel=k;liveF=z.f;liveUpdate(true)}},head):h("div.lthead",null,head),
+      h("ul.lloot",null,b.items.slice().sort(byWorth).map(x=>lootLine(x,got.find(g=>g.id===x.id),had&&had[x.id]&&had[x.id].n))));
+  });
+}
+function into(l,e){ // scrolls a list as far as needed, without moving the page
+  if(!l||!e||l.scrollHeight<=l.clientHeight+1)return;
+  const a=e.getBoundingClientRect().top-l.getBoundingClientRect().top+l.scrollTop,b=a+Math.min(e.offsetHeight,l.clientHeight-12);
   if(a<l.scrollTop)l.scrollTop=a-6;else if(b>l.scrollTop+l.clientHeight)l.scrollTop=b-l.clientHeight+6;
 }
+const showInList=k=>into(LP.scroll,LP.list[k]);
 function liveUpdate(force){
   if(!LP||!planD)return;
   const v=liveV,on=mine(),f=floorNow();
@@ -1061,16 +1099,22 @@ function liveUpdate(force){
   LP.stops.forEach((b,k)=>{if(!b)return;const z=planD.stops[k];b.classList.toggle("done",isDown(z));b.classList.toggle("fight",on&&z.e.includes(v.fight));b.classList.toggle("next",!!c&&c[1]==="next"&&c[0]===z);b.classList.toggle("sel",!!c&&c[0]===z)});
   placeNames();
   LP.list.forEach((b,k)=>{const z=planD.stops[k];b.classList.toggle("done",isDown(z));b.setAttribute("aria-current",!!c&&c[0]===z)});
-  const P=on&&v.pos;LP.me.hidden=!P||P.f!==f.id;
-  if(P&&P.f===f.id){LP.me.style.left=P.x*100+"%";LP.me.style.top=P.y*100+"%";LP.me.classList.toggle("about",!P.exact);LP.me.classList.toggle("noface",v.face===undefined);
+  // an arrow only where the log has just told place and direction; after some steps a dot for the last place, and how far one can be from it
+  const P=on&&v.pos,sure=P&&P.exact&&!v.reach&&v.moved<=8;LP.me.hidden=!P||P.f!==f.id;LP.far.hidden=!P||P.f!==f.id||!v.reach;
+  if(P&&P.f===f.id){for(const e of [LP.me,LP.far]){e.style.left=P.x*100+"%";e.style.top=P.y*100+"%"}
+    if(v.reach)LP.far.style.width=v.reach*200+"%";
+    LP.me.classList.toggle("last",!sure);LP.me.classList.toggle("noface",v.face===undefined);
     if(v.face!==undefined){const d=-v.face*180/Math.PI;LP.turn=LP.turn===undefined?d:LP.turn+((d-LP.turn)%360+540)%360-180;LP.me.style.setProperty("--turn",LP.turn+"deg")}}
   LP.trail.setAttribute("points",on&&v.trail&&v.trail[f.id]?ptsOf(v.trail[f.id]):"");
   LP.dots.replaceChildren(...(on&&v.group||[]).filter(g=>g.f===f.id).map(g=>{const i=h("i");i.style.left=g.x*100+"%";i.style.top=g.y*100+"%";return i}));
   const all=planD.stops.filter(z=>z.k==="boss"),n=all.filter(isDown).length;
   LP.count.replaceChildren(t("ll_count",{a:n,b:all.length}));LP.bar.style.width=all.length?100*n/all.length+"%":"0";
-  LP.room.replaceChildren(on&&v.room?N(v.room):"",on&&P&&P.exact&&P.age>8?h("small",null," "+P.age<120?t("ll_age",{n:P.age}):t("ll_agem",{n:Math.floor(P.age/60)})):on&&P&&!P.exact?h("small",null," "+t(v.guess?"ll_guess":"ll_about")):"");
-  const run=on&&v.run,got=run?[...run.bosses.slice().reverse().flatMap(b=>b.drops),...run.rest]:[],dk=JSON.stringify([lang,got.map(x=>[x.id,x.t,x.who,x.roll,listed(x.id)])]);
-  if(dk!==LP.dropKey){LP.dropKey=dk;LP.drops.hidden=!got.length;LP.drops.replaceChildren(h("h3",null,t("rn_live"),h("span",null,String(got.length))),h("ul",null,got.map(x=>dropRow(x))))}
+  LP.room.replaceChildren(on&&v.room?N(v.room):"",P&&!sure?h("small",{title:t("ll_why")},(v.room?" ":"")+(P.exact?t(v.moved>8?"ll_last":"ll_age",{t:P.age<100?t("ll_sec",{n:P.age}):t("ll_min",{n:Math.round(P.age/60)}),m:v.moved}):t("ll_about"))):"");
+  const run=on&&v.run,parts=runLoot(run),dk=JSON.stringify([lang,parts.map(p=>[p.b&&p.b.enc,p.l.map(x=>[x.id,x.t,x.who,x.roll,listed(x.id)])])]);
+  if(dk!==LP.dropKey){const fresh=LP.dropKey!==undefined;LP.dropKey=dk;LP.drops.hidden=!parts.length;LP.drops.replaceChildren(h("h3",null,t("rn_live"),h("span",null,String(parts.reduce((n,p)=>n+p.l.length,0)))),...parts.map(p=>h("section",null,h("h4",null,lootHead(p.b)),h("ul",null,p.l.map(x=>dropRow(x))))));if(fresh&&parts.length)into(LP.scroll,LP.drops)} // something new has dropped: into sight with it
+  const tk=dk+"|"+[c?planD.stops.indexOf(c[0]):"",...downE()].join();
+  if(tk!==LP.tableKey||force){LP.tableKey=tk;const l=lootTable()||[],y=LP.table.scrollTop;LP.table.replaceChildren(...l);LP.table.scrollTop=y;LP.tableN.textContent=t("lt_n",{n:liveI?new Set(liveI.bosses.flatMap(b=>b.items.map(x=>x.id))).size:0})}
+  const at=c?planD.stops.indexOf(c[0]):-1;if(at!==LP.tableAt&&LP.table.clientHeight){LP.tableAt=at;into(LP.table,LP.table.querySelector(".now"))} // the boss it is about comes into sight
   const roll=on||!planD?v.loot||[]:[];
   LP.roll.hidden=!roll.length;
   if(roll.join()!==LP.rolls){LP.rolls=roll.join();LP.roll.replaceChildren(h("b",null,t("ll_roll")),...roll.map(id=>{const x=liveI&&liveI.bosses.flatMap(b=>b.items).find(i=>i.id===id);const it=S.items.find(i=>i.id===id);return x||it?h("span",{class:listed(id)?"goal":""},named(x||it,listed(id)?h("small",null,t("i_isgoal")):null,"s")):null}).filter(Boolean))}
@@ -1082,6 +1126,7 @@ function upsFor(){
   const sets=S.los.some(l=>l.set),name=l=>l.set?`${N(l.name)} (${N(l.spn)})`:sets&&l.key===""?`${t("lo_worn")} (${N(l.spn)})`:N(l.spn);
   return h("label.lopick",null,h("span",null,t("lo_for")),pickList(t("lo_for"),[...S.los.map(l=>[l.key,name(l)]),...S.others.map(o=>[o.key,N(o.name)])],S.lo,k=>pickLo((S.los.find(l=>l.key===k)||{}).on?"":k)));
 }
+let tableOpen=null;try{tableOpen={"1":true,"0":false}[localStorage.gcTable]??null}catch{} // null: open where there is room beside the map
 let restOpen=true;try{restOpen=localStorage.gcRest!=="0"}catch{}
 function conn(){ // how good the connection to the game is
   const v=liveV,s=!v.on?"off":v.strip?"good":!v.game?"nogame":v.inst||v.always?"nostrip":"wait";
@@ -1095,7 +1140,7 @@ function livePage(){
   const help=liveV.on&&!liveV.strip&&liveV.game&&liveV.inst?h("div.lhelp.small",null,h("p",null,t("lh_nostrip"))):null;
   LP=null;
   if(!planD)return h("div.livewrap",null,head,help,h("div.lempty",null,h("h2",null,t("ll_emptyH")),h("p",null,t("ll_empty")),h("div.cards",null,insts0().filter(i=>i.ups&&i.fit!==2).sort(bestFirst).slice(0,6).map(i=>h("button.dcard",{async onclick(){liveKey=i.key;await fetchView();draw()}},view2(i),h("span.txt",null,h("b",null,N(i.name)),h("small",null,levels(i))))))));
-  LP={box:h("div.lmap"),hint:h("p.lhint",{hidden:true},t("ll_nopic")),tabs:h("div.seg.ftabs",{role:"group","aria-label":t("ll_floors")}),panel:h("div"),count:h("span"),bar:h("i"),room:h("p.lroom"),roll:h("div.lroll",{hidden:true}),drops:h("div.ldrops",{hidden:true})};
+  LP={box:h("div.lmap"),hint:h("p.lhint",{hidden:true},t("ll_nopic")),tabs:h("div.seg.ftabs",{role:"group","aria-label":t("ll_floors")}),panel:h("div"),count:h("span"),bar:h("i"),room:h("p.lroom"),roll:h("div.lroll",{hidden:true}),drops:h("div.ldrops",{hidden:true}),table:h("div.ltgroups"),tableN:h("span")};
   const f=floorNow(),both=planD.floors.some(x=>x.drawn)&&planD.floors.some(x=>x.mini);
   LP.list=planD.stops.map((z,k)=>{const l=lootOf(z),goal=l&&l.items.some(x=>x.goal),ups=l?l.items.filter(x=>x.gain&&!x.beaten).length:0;
     return h("button",{class:z.k,onclick(){liveSel=liveSel===k?"":k;liveF=z.f;liveUpdate(true)}},h("span.no",null,z.n?String(z.n):"◇"),face(z.look,z.k==="boss"?"boss":"rare","s"),h("b",null,N(z.name),z.k!=="boss"?h("small",null,t(z.k==="rare"?"ll_rare":"ll_opt")):null),goal?h("i.star",{title:t("i_isgoal")},starSvg()):null,ups?h("span.count",null,"+"+ups):null)});
@@ -1108,8 +1153,9 @@ function livePage(){
   box.addEventListener("pointermove",e=>{if(!drag)return;const q=boxOf();liveZ.x=drag.ox+(e.clientX-drag.x)/q.w*100;liveZ.y=drag.oy+(e.clientY-drag.y)/q.h*100;liveZ.auto=false;zoomMap()});
   box.addEventListener("pointerup",()=>{drag=null;box.classList.remove("drag")});
   const page=h("div.livewrap",null,head,help,h("div.lgrid",null,h("div.lleft",null,LP.roll,box,LP.hint,h("div.lbar",null,LP.tabs,LP.room,h("span.end",null,both?h("div.seg",{role:"group","aria-label":t("ll_style")},["mini","drawn"].map(k=>h("button",{"aria-pressed":liveStyle===k,onclick(){liveStyle=k;try{localStorage.gcMap=k}catch{}draw()}},t("ll_"+k)))):null,h("button.btn",{onclick(){liveZ={z:1,x:0,y:0};liveF=0;floorMap();LP.tabs.replaceChildren(...floorTabs());liveUpdate()}},t("ll_whole"))))),
-    h("aside.lright",null,LP.panel,h("section.lroute",null,h("h3",null,t("ll_route"),LP.count),h("div.lprog",null,LP.bar),LP.scroll=h("div.lscroll",null,h("div.llist",null,LP.list),LP.drops)))));
-  liveUpdate(true);
+    h("aside.lright",null,LP.panel,h("section.lroute",null,h("h3",null,t("ll_route"),LP.count),h("div.lprog",null,LP.bar),LP.scroll=h("div.lscroll",null,h("div.llist",null,LP.list),LP.drops))),
+    LP.sheet=h("section.ltable",{class:tableOpen===null?"":tableOpen?"open":"shut"},h("button.lthand",{"aria-expanded":"true",onclick(){tableOpen=!LP.table.offsetHeight;try{localStorage.gcTable=tableOpen?"1":"0"}catch{}LP.sheet.className="ltable "+(tableOpen?"open":"shut");this.setAttribute("aria-expanded",tableOpen)}},h("b",null,t("lt_h")),LP.tableN),LP.table)));
+  liveUpdate(true);requestAnimationFrame(()=>{if(LP===mineLP)liveUpdate()});
   return page;
 }
 

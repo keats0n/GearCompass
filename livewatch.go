@@ -269,7 +269,7 @@ func newestLog(wow string) (string, os.FileInfo) {
 // watchLog follows the combat log. The game writes it in chunks, so it lags behind, but it knows exact places.
 func (a *App) watchLog() {
 	var t logTail
-	for range time.Tick(time.Second) {
+	for range time.Tick(400 * time.Millisecond) {
 		a.mu.Lock()
 		wow, off := a.cfg.WowDir, a.cfg.NoLog
 		a.mu.Unlock()

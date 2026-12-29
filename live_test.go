@@ -264,9 +264,9 @@ func TestRun(t *testing.T) {
 	is("the next wing", b, ka)
 }
 
-// Somebody runs through every dungeon, not quite straight, fights now and then, and the log comes in chunks. The guess
-// has to be much closer than the last place the log knew.
-func TestGuess(t *testing.T) {
+// Somebody runs through every dungeon, turns round now and then, fights, and the log comes in chunks. The place shown must
+// not run away on its own, and the player has to be within the circle around it, whichever way they went.
+func TestReach(t *testing.T) {
 	d, err := loadDB("")
 	if err != nil {
 		t.Fatal(err)
@@ -293,49 +293,35 @@ func TestGuess(t *testing.T) {
 			}
 			return
 		}
-		type boss struct {
-			s   float64
-			enc int
-		}
-		var bosses []boss
-		last := 0.
-		for _, s := range g.Stops {
-			if at, off := l.passes(s.Floor, s.X, s.Y); s.Kind == "boss" && len(at) > 0 && off < 60 && len(s.Enc) > 0 {
-				for _, z := range at {
-					if z >= last {
-						last = z
-						bosses = append(bosses, boss{z, s.Enc[0]})
-						break
-					}
-				}
-			}
-		}
-		var kills []int
 		var pending strings.Builder
-		var errs, old []float64
-		done, foot, pause := 0., 0., 0
-		var exact wayPoint
-		flush := now.Add(time.Minute)
+		var off []float64
+		done, foot, pause, back := 0., 0., 0, 0
+		seen, out, arrows := 0, 0, 0
+		flush, told := now.Add(10*time.Second), false
 		for tick := 0; done < way[len(way)-1].s && tick < 40000; tick++ {
 			now = now.Add(250 * time.Millisecond)
 			fight := pause > 0
-			if fight {
+			switch {
+			case fight:
 				pause--
 				foot += 7 * .25 * rng.Float64() * .5
-			} else {
+			case back > 0: // forgot somebody, ran past something
+				back--
+				done = max(0, done-7*.25)
+				foot += 7 * .25
+			default:
 				done += 7 * .25
-				foot += 7 * .25 * (1 + .2*rng.Float64())
-				if len(bosses) > 0 && done >= bosses[0].s {
-					kills, bosses, pause = append(kills, bosses[0].enc), bosses[1:], 120
-				} else if rng.Intn(100) == 0 {
-					pause = 60 // trash
+				foot += 7 * .25
+				if rng.Intn(90) == 0 {
+					pause = 50
+				} else if rng.Intn(150) == 0 {
+					back = 60
 				}
 			}
 			p, _ := l.onWay(done)
 			w, h := l.scale(p.f)
-			p.x += math.Sin(done/20) * 5 / w
-			p.y += math.Cos(done/17) * 5 / h
-			l.feedStrip(d, stripStatus{Map: in.Map, In: true, Face: math.NaN(), Combat: fight, Kills: kills, Total: len(kills), Walk: int(foot*2) % 256}, 60, now)
+			was, fromLog := l.spot, l.log
+			l.feedStrip(d, stripStatus{Map: in.Map, In: true, Face: math.NaN(), Combat: fight, Walk: int(foot*2) % 256}, 60, now)
 			if fight && tick%8 == 0 {
 				x, y := world(p)
 				pending.WriteString(now.Format("1/2/2006 15:04:05.000") + fmt.Sprintf(`  SPELL_CAST_SUCCESS,Player-1-2,"x",0x511,0x0,0000000000000000,nil,0x80000000,0x80000000,331,"Healing Wave",0x8,Player-1-2,0000000000000000,1,1,1,1,1,0,0,0,0,1,1,0,%.2f,%.2f,0,1.5,60`, x, y) + "\n")
@@ -343,33 +329,35 @@ func TestGuess(t *testing.T) {
 			if now.After(flush) {
 				l.feedLog(d, pending.String(), 60, now)
 				pending.Reset()
-				flush = now.Add(time.Duration(40+rng.Intn(60)) * time.Second)
-				if l.exact != nil {
-					exact = wayPoint{f: l.exact.f, x: l.exact.x, y: l.exact.y}
-				}
+				flush, told = now.Add(time.Duration(10+rng.Intn(4))*time.Second), told || l.exact != nil
 			}
-			q := l.guess()
-			dist := func(a wayPoint) float64 {
-				if a.f != p.f {
-					return 200
-				}
-				return min(200, math.Hypot((a.x-p.x)*w, (a.y-p.y)*h))
+			if l.log == fromLog && l.spot != was {
+				t.Fatal(in.Name, "the place moved by itself")
 			}
-			if tick%20 == 0 && exact.f != 0 {
-				errs, old = append(errs, dist(wayPoint{f: q.f, x: q.x, y: q.y})), append(old, dist(exact))
+			if !told || l.spot.f != p.f {
+				continue
+			}
+			dist := math.Hypot((l.spot.x-p.x)*w, (l.spot.y-p.y)*h)
+			seen++
+			off = append(off, dist)
+			if dist > l.reach()+4 {
+				out++
+			}
+			if v := l.view(now); v["face"] != nil {
+				if arrows++; dist > near+4 {
+					t.Errorf("%s: an arrow %.0f yards off", in.Name, dist)
+				}
 			}
 		}
-		if len(errs) == 0 {
+		if seen == 0 {
 			continue
 		}
-		slices.Sort(errs)
-		slices.Sort(old)
-		at := func(l []float64, q float64) float64 { return l[int(float64(len(l)-1)*q)] }
 		runs++
-		if at(errs, .5) > 15 || at(errs, .5) > at(old, .5)/2 {
-			t.Error(in.Name, "the guess is not worth it")
+		if float64(out) > .02*float64(seen) || arrows == 0 {
+			t.Errorf("%s: outside of the circle %d times of %d, %d arrows", in.Name, out, seen, arrows)
 		}
-		t.Logf("%-32s way %5.0f yd  guess: half within %3.0f, 90%% within %3.0f   log alone: %3.0f, %3.0f", in.Name, way[len(way)-1].s, at(errs, .5), at(errs, .9), at(old, .5), at(old, .9))
+		slices.Sort(off)
+		t.Logf("%-32s half the time within %3.0f yards of the last place, 90%% within %3.0f; an arrow %2d%% of the time", in.Name, off[len(off)/2], off[len(off)*9/10], 100*arrows/seen)
 	}
 	if runs < 15 {
 		t.Error("only", runs)
